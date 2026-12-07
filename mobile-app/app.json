@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "SpoMusic",
+    "slug": "spomusic",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#161114",
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#161114"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.btl.spomusic",
+      "infoPlist": {
+        "UIBackgroundModes": ["audio"],
+        "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": true }
+      }
+    },
+    "android": {
+      "package": "com.btl.spomusic",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#161114"
+      },
+      "permissions": [
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "WAKE_LOCK"
+      ]
+    },
+    "plugins": [
+      ["expo-audio", { "enableBackgroundPlayback": true }],
+      "./plugins/withCleartextTraffic"
+    ]
+  }
+}
+

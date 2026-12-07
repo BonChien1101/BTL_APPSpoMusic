@@ -1,0 +1,17 @@
+node_modules/
+!server/web/assets/node_modules/
+.expo/
+dist/
+web-build/
+mobile-app/ios/
+mobile-app/android/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.apk
+*.ipa
+releases/
+.DS_Store
+
