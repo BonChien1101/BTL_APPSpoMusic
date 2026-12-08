@@ -3,7 +3,7 @@ import React, { createContext, useContext, useState, useCallback } from "react";
 const LibraryContext = createContext(null);
 
 export function LibraryProvider({ children }) {
-  const [currentUser, setCurrentUser] = useState({ username: "sinhvien", fullName: "Thành viên nhóm" });
+  const [currentUser, setCurrentUser] = useState(null);
   const [favorites, setFavorites] = useState([]);
   const [playlists, setPlaylists] = useState([]);
   const [settingsVisible, setSettingsVisible] = useState(false);
@@ -21,6 +21,16 @@ export function LibraryProvider({ children }) {
     (videoId) => favorites.some((s) => s.videoId === videoId),
     [favorites]
   );
+
+  const createPlaylist = useCallback(async (name) => {
+    const newPl = { id: `pl_${Date.now()}`, name, songs: [], createdAt: new Date().toISOString() };
+    setPlaylists((prev) => [newPl, ...prev]);
+    return newPl;
+  }, []);
+
+  const deletePlaylist = useCallback(async (id) => {
+    setPlaylists((prev) => prev.filter((p) => p.id !== id));
+  }, []);
 
   return (
     <LibraryContext.Provider
@@ -41,14 +51,15 @@ export function LibraryProvider({ children }) {
         toggleFavorite,
         isFavorite,
         isOffline: () => false,
-        createPlaylist: async () => {},
-        deletePlaylist: async () => {},
-        addSongToPlaylist: async () => {},
-        removeSongFromPlaylist: async () => {},
-        downloadForOffline: async () => {},
-        removeOffline: async () => {},
-        clearAllOffline: async () => {},
-        updateProfileName: async () => {},
+        createPlaylist,
+        deletePlaylist,
+        addSongToPlaylist: async () => { },
+        removeSongFromPlaylist: async () => { },
+        downloadForOffline: async () => { },
+        removeOffline: async () => { },
+        clearAllOffline: async () => { },
+        updateProfileName: async (name) =>
+          setCurrentUser((prev) => (prev ? { ...prev, fullName: name } : prev)),
       }}
     >
       {children}
