@@ -4,7 +4,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { COLORS } from "../../config/theme";
 import { usePlayer } from "./PlayerContext";
 
-// Phân hệ 2 (Hưng): Khung trình phát thu nhỏ phía trên thanh Tab
 export default function MiniPlayer({ onOpenPlayer }) {
   const { currentSong, isPlaying, togglePlayPause } = usePlayer();
   if (!currentSong) return null;

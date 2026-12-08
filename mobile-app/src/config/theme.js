@@ -12,7 +12,6 @@ export const COLORS = {
   overlay: "rgba(12, 8, 10, 0.78)",
 };
 
-// Dữ liệu bài hát mẫu dùng cho giai đoạn dựng khung và thiết kế giao diện tĩnh
 export const SAMPLE_SONGS = [
   {
     videoId: "abPmZCZZrFA",

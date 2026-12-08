@@ -4,7 +4,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { COLORS } from "../../config/theme";
 import { useLibrary } from "./LibraryContext";
 
-// Phân hệ 3 (Vinh): Khung màn hình Đăng nhập & Đăng ký
 export default function AuthScreen() {
   const { loginDemo } = useLibrary();
 

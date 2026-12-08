@@ -5,7 +5,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { COLORS } from "../../config/theme";
 import { usePlayer } from "./PlayerContext";
 
-// Phân hệ 2 (Hưng): Khung màn hình phát nhạc chính
 export default function PlayerScreen({ navigation }) {
   const { currentSong, isPlaying, togglePlayPause } = usePlayer();
 

@@ -3,7 +3,6 @@ import { View, Text, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { COLORS } from "../../config/theme";
 
-// Phân hệ 1 (Chiến): Khung màn hình Tìm kiếm bài hát & nghệ sĩ
 export default function SearchScreen() {
   return (
     <SafeAreaView style={styles.container}>

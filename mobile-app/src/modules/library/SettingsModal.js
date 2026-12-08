@@ -3,7 +3,6 @@ import { Modal, View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { COLORS } from "../../config/theme";
 import { useLibrary } from "./LibraryContext";
 
-// Phân hệ 3 (Vinh): Khung hộp thoại Cài đặt tài khoản & ứng dụng
 export default function SettingsModal() {
   const { settingsVisible, closeSettings } = useLibrary();
 

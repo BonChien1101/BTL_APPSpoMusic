@@ -2,7 +2,6 @@ import re
 import unicodedata
 from typing import Optional
 
-# Danh sách bài hát mẫu ban đầu phục vụ dựng khung giao diện
 FALLBACK_SONGS = [
     {
         "videoId": "abPmZCZZrFA",
@@ -34,12 +33,10 @@ FALLBACK_SONGS = [
     },
 ]
 
-
 def format_mmss(seconds: Optional[int]) -> str:
     if not seconds or seconds <= 0:
         return "0:00"
     return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
-
 
 def normalize_text(text: str) -> str:
     if not text:

@@ -39,7 +39,6 @@ const TABS = [
   { name: "LibraryTab", label: "Thư viện", activeIcon: "library", inactiveIcon: "library-outline" },
 ];
 
-// Thanh điều hướng 3 phân hệ chính kết hợp trình phát thu nhỏ
 function BottomBarWithPlayer({ state, navigation }) {
   const insets = useSafeAreaInsets();
   const openPlayer = useCallback(() => navigation.navigate("PlayerModal"), [navigation]);

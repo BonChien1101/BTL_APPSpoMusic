@@ -2,7 +2,6 @@ import React, { createContext, useContext, useState, useCallback } from "react";
 
 const PlayerContext = createContext(null);
 
-// Phân hệ 2 (Hưng): Khung quản lý trạng thái trình phát nhạc
 export function PlayerProvider({ children }) {
   const [currentSong, setCurrentSong] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);

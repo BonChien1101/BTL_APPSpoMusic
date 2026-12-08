@@ -2,7 +2,6 @@ import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { COLORS } from "../../config/theme";
 
-// Phân hệ 2 (Hưng): Khung hiển thị lời bài hát
 export default function LyricsView() {
   return (
     <View style={styles.box}>

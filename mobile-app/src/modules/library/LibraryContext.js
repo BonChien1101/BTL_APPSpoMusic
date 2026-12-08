@@ -2,7 +2,6 @@ import React, { createContext, useContext, useState, useCallback } from "react";
 
 const LibraryContext = createContext(null);
 
-// Phân hệ 3 (Vinh): Khung quản lý tài khoản & thư viện cá nhân
 export function LibraryProvider({ children }) {
   const [currentUser, setCurrentUser] = useState({ username: "sinhvien", fullName: "Thành viên nhóm" });
   const [favorites, setFavorites] = useState([]);
