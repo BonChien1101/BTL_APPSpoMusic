@@ -11,11 +11,14 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { COLORS, SAMPLE_SONGS } from "../../config/theme";
 import { Ionicons } from "@expo/vector-icons"
-
+import { usePlayer } from "../player/PlayerContext";
+import { useLibrary } from "../library/LibraryContext";
 const SUGGESTED_TAGS = ["Sơn Tùng M-TP", "Mono", "Vũ", "Ballad Việt", "Lofi"];
 
 export default function SearchScreen() {
   const [keyword, setKeyword] = useState("");
+  const { playSong } = usePlayer();
+  const { isFavorite, toggleFavorite } = useLibrary();
   //logic loc bai
   const results = useMemo(() => {
     const q = keyword.trim().toLowerCase();
@@ -44,19 +47,29 @@ export default function SearchScreen() {
           </TouchableOpacity>
         ))}
       </View>
-      <FlatList data={results} keyExtractor={(item) => item.videoId} contentContainerStyle={{ paddingBottom: 24 }} ListEmptyComponent={<Text style={styles.empty}>Không tìm thấy bài hát phù hợp. </Text>}
-        renderItem={({ item }) => (
-          <TouchableOpacity style={styles.row}>
-            <Image source={{ uri: item.thumbnail }} style={styles.thumb} />
-            <View style={styles.info}>
-              <Text style={styles.info} numberOfLines={1}>{item.tittle}</Text>
-              <Text style={styles.artist} numberOfLines={1}>{item.artist} • {item.duration}</Text>
-            </View>
-            <TouchableOpacity style={{ padding: 6 }}>
-              <Ionicons name="heart-outline" size={21} color={COLORS.textSecondary} />
+      <FlatList data={results}
+        keyExtractor={(item) => item.videoId}
+        contentContainerStyle={{ paddingBottom: 24 }}
+        ListEmptyComponent={<Text style={styles.empty}>Không tìm thấy bài hát phù hợp. </Text>}
+        renderItem={({ item }) => {
+          const liked = isFavorite(item.videoId);
+          return (
+            <TouchableOpacity style={styles.row} onPress={() => playSong(item, results)}>
+              <Image source={{ uri: item.thumbnail }} style={styles.thumb} />
+              <View style={styles.info}>
+                <Text style={styles.info} numberOfLines={1}>{item.tittle}</Text>
+                <Text style={styles.artist} numberOfLines={1}>{item.artist} • {item.duration}</Text>
+              </View>
+              {/*doi mau icon liked */}
+              <TouchableOpacity onPress={() => toggleFavorite(item)} style={{ padding: 6 }}>
+                <Ionicons
+                  name={liked ? "heart" : "heart-outline"}
+                  size={21}
+                  color={liked ? COLORS.danger : COLORS.textSecondary} />
+              </TouchableOpacity>
             </TouchableOpacity>
-          </TouchableOpacity>
-        )}
+          );
+        }}
       />
     </SafeAreaView>
   );
