@@ -1,20 +1,90 @@
 import React from "react";
-import { View, Text, StyleSheet } from "react-native";
+import {
+  View,
+  Text,
+  StyleSheet,
+  TextInput,
+  FlatList,
+  Image,
+  TouchableOpacity,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { COLORS } from "../../config/theme";
+import { COLORS, SAMPLE_SONGS } from "../../config/theme";
+import { Ionicons } from "@expo/vector-icons"
+
+const SUGGESTED_TAGS = ["Sơn Tùng M-TP", "Mono", "Vũ", "Ballad Việt", "Lofi"];
 
 export default function SearchScreen() {
   return (
     <SafeAreaView style={styles.container}>
-      <Text style={styles.title}>Tìm kiếm</Text>
-      <Text style={styles.sub}>Nhập tên bài hát hoặc ca sĩ yêu thích</Text>
+      <Text style={styles.heading}>Tìm kiếm</Text>
+      <View style={styles.searchBox}>
+        <Ionicons name='search' size={20} color={COLORS.textSecondary} />
+        <TextInput style={styles.input} placeholder="Bài hát, nghệ sĩ, tâm trạng..." placeholderTextColor={COLORS.textSecondary} />
+      </View>
+      <View style={styles.tagsWrap}>
+        {SUGGESTED_TAGS.map((tag) => (
+          <TouchableOpacity key={tag} style={styles.tagChip}>
+            <Text style={styles.tagText}>{tag}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <FlatList data={SAMPLE_SONGS} keyExtractor={(item) => item.videoId} contentContainerStyle={{ paddingBottom: 24 }} ListEmptyComponent={<Text style={styles.empty}>Không tìm thấy bài hát phù hợp. </Text>}
+        renderItem={({ item }) => (
+          <TouchableOpacity style={styles.row}>
+            <Image source={{ uri: item.thumbnail }} style={styles.thumb} />
+            <View style={styles.info}>
+              <Text style={styles.info} numberOfLines={1}>{item.tittle}</Text>
+              <Text style={styles.artist} numberOfLines={1}>{item.artist} • {item.duration}</Text>
+            </View>
+            <TouchableOpacity style={{ padding: 6 }}>
+              <Ionicons name="heart-outline" size={21} color={COLORS.textSecondary} />
+            </TouchableOpacity>
+          </TouchableOpacity>
+        )}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background, padding: 20 },
-  title: { fontSize: 24, fontWeight: "800", color: COLORS.textPrimary, marginTop: 12 },
-  sub: { fontSize: 14, color: COLORS.textSecondary, marginTop: 6 },
+  container: { flex: 1, backgroundColor: COLORS.background, paddingHorizontal: 18 },
+  heading: { color: COLORS.textPrimary, fontSize: 26, fontWeight: "800", marginTop: 12, marginBottom: 12 },
+  searchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: COLORS.card,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 48,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 10,
+  },
+  input: { flex: 1, color: COLORS.textPrimary, fontSize: 15 },
+  tagsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 14 },
+  tagChip: {
+    backgroundColor: COLORS.primarySoft,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+  },
+  tagText: { color: COLORS.primary, fontSize: 12, fontWeight: "700" },
+
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: COLORS.card,
+    padding: 10,
+    borderRadius: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  thumb: { width: 50, height: 50, borderRadius: 10, marginRight: 12 },
+  info: { flex: 1 },
+  artist: { color: COLORS.textSecondary, fontSize: 12, marginTop: 3 },
+  empty: { color: COLORS.textSecondary, textAlign: "center", marginTop: 32 },
+
 });
 
