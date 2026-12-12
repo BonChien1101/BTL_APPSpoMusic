@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -7,33 +7,74 @@ import {
   FlatList,
   Image,
   TouchableOpacity,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { COLORS, SAMPLE_SONGS } from "../../config/theme";
+import { COLORS } from "../../config/theme";
 import { Ionicons } from "@expo/vector-icons"
 import { usePlayer } from "../player/PlayerContext";
 import { useLibrary } from "../library/LibraryContext";
-const SUGGESTED_TAGS = ["Sơn Tùng M-TP", "Mono", "Vũ", "Ballad Việt", "Lofi"];
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { searchSongs } from "../../config/api";
 
+const SEARCH_HISTORY_KEY = "@spomusic:seatch_history";
+ 
 export default function SearchScreen() {
   const [keyword, setKeyword] = useState("");
+  const [results,setResults] = useState([]);
+  const [history,setHistory] = useState([]);
+  const [loading,setLoading] = useState(false);
+
   const { playSong } = usePlayer();
   const { isFavorite, toggleFavorite } = useLibrary();
-  //logic loc bai
-  const results = useMemo(() => {
-    const q = keyword.trim().toLowerCase();
-    if (!q) return SAMPLE_SONGS;
-    return SAMPLE_SONGS.filter(
-      (s) => s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q)
-    );
+
+
+  useEffect(() => {
+    AsyncStorage.getItem(SEARCH_HISTORY_KEY).then((raw) => {
+      if (raw) setHistory(JSON.parse(raw));
+    });
+  }, []);
+  
+  useEffect(()=>{
+    const q = keyword.trim();
+    if (!q) {
+      setResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try{
+        const items = await searchSongs(q);
+        setResults(items);
+        if (items.length > 0 ) {
+          const next = [q, ...history.filter((h) => h.toLoweCase() !== q.toLowerCase())].slice(0,8);
+          setHistory(next);
+          AsyncStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
+        }
+      } catch (_) {
+      } finally {
+        setLoading(false);
+      }
+    }, 380);
+    return () => clearTimeout(timer);
   }, [keyword]);
 
+  const clearHistory = async () => {
+    setHistory([]);
+    await AsyncStorage.removeItem(SEARCH_HISTORY_KEY);
+  }
   return (
     <SafeAreaView style={styles.container}>
       <Text style={styles.heading}>Tìm kiếm</Text>
       <View style={styles.searchBox}>
         <Ionicons name='search' size={20} color={COLORS.textSecondary} />
-        <TextInput style={styles.input} placeholder="Bài hát, nghệ sĩ, tâm trạng..." placeholderTextColor={COLORS.textSecondary} value={keyword} onChangeText={setKeyword} />
+        <TextInput
+          style={styles.input}
+          placeholder="Bài hát, nghệ sĩ, tâm trạng..." 
+          placeholderTextColor={COLORS.textSecondary} 
+          value={keyword} 
+          onChangeText={setKeyword} 
+        />
         {keyword.length > 0 && (
           <TouchableOpacity onPress={() => setKeyword("")}>
             <Ionicons name="close-circle" size={20} color={COLORS.textSecondary} />
