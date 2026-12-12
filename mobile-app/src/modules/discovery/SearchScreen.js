@@ -81,37 +81,52 @@ export default function SearchScreen() {
           </TouchableOpacity>
         )}
       </View>
-      <View style={styles.tagsWrap}>
-        {SUGGESTED_TAGS.map((tag) => (
-          <TouchableOpacity key={tag} style={styles.tagChip} onPress={() => setKeyword(tag)}>
-            <Text style={styles.tagText}>{tag}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-      <FlatList data={results}
-        keyExtractor={(item) => item.videoId}
-        contentContainerStyle={{ paddingBottom: 24 }}
-        ListEmptyComponent={<Text style={styles.empty}>Không tìm thấy bài hát phù hợp. </Text>}
-        renderItem={({ item }) => {
-          const liked = isFavorite(item.videoId);
-          return (
-            <TouchableOpacity style={styles.row} onPress={() => playSong(item, results)}>
-              <Image source={{ uri: item.thumbnail }} style={styles.thumb} />
-              <View style={styles.info}>
-                <Text style={styles.info} numberOfLines={1}>{item.title}</Text>
-                <Text style={styles.artist} numberOfLines={1}>{item.artist} • {item.duration}</Text>
-              </View>
-              {/*doi mau icon liked */}
-              <TouchableOpacity onPress={() => toggleFavorite(item)} style={{ padding: 6 }}>
-                <Ionicons
-                  name={liked ? "heart" : "heart-outline"}
-                  size={21}
-                  color={liked ? COLORS.danger : COLORS.textSecondary} />
-              </TouchableOpacity>
+      {!keyword.trim() && history.length > 0 && (
+        <View style={styles.historySection}>
+          <View style={styles.historyHeader}>
+            <Text style={styles.historyTitle}>Tìm kiếm gần đây</Text>
+            <TouchableOpacity onPress={clearHistory}>
+              <Text style={{ color: COLORS.danger, fontSize: 12, fontWeight: "700" }}>Xóa hết</Text>
             </TouchableOpacity>
-          );
-        }}
-      />
+          </View>
+          <View style={styles.tagsWrap}>
+            {history.map((item) => (
+              <TouchableOpacity key={item} style={styles.tagChip} onPress={() => setKeyword(item)}>
+                <Ionicons name="time-outline" size={14} color={COLORS.primary} />
+                <Text style={styles.tagText}>{item}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      )}
+      {loading ? (
+        <ActivityIndicator size="large" color={COLORS.primary} style={{ marginTop: 32 }} />
+      ) : (
+        <FlatList
+          data={results}
+          keyExtractor={(item) => item.videoId}
+          contentContainerStyle={{ paddingTop: 14, paddingBottom: 24 }}
+          renderItem={({ item }) => {
+            const liked = isFavorite(item.videoId); 
+            return (
+              <TouchableOpacity style={styles.row} onPress={() => playSong(item, results)}>
+                <Image source={{ uri: item.thumbnail }} style={styles.thumb} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.title} numberOfLines={1}>{item.title}</Text>
+                  <Text style={styles.artist} numberOfLines={1}>{item.artist} • {item.duration}</Text>
+                </View>
+                <TouchableOpacity onPress={() => toggleFavorite(item)} style={{ padding: 6 }}>
+                  <Ionicons
+                    name={liked ? "heart" : "heart-outline"}
+                    size={21}
+                    color={liked ? COLORS.danger : COLORS.textSecondary}
+                  />
+                </TouchableOpacity>
+              </TouchableOpacity>
+            );
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -131,14 +146,22 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   input: { flex: 1, color: COLORS.textPrimary, fontSize: 15 },
-  tagsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 14 },
+  historySection: {marginTop: 16},
+  historyHeader:{flexDirection:'row',justifyContent:"space-between",marginBottom:10},
+    historyTitle: { color: COLORS.textSecondary, fontSize: 13, fontWeight: "700" },
+  tagsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   tagChip: {
-    backgroundColor: COLORS.primarySoft,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: COLORS.card,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  tagText: { color: COLORS.primary, fontSize: 12, fontWeight: "700" },
+  tagText: { color: COLORS.textPrimary, fontSize: 12, fontWeight: "600" },
 
   row: {
     flexDirection: "row",
@@ -151,9 +174,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   thumb: { width: 50, height: 50, borderRadius: 10, marginRight: 12 },
-  info: { flex: 1 },
   artist: { color: COLORS.textSecondary, fontSize: 12, marginTop: 3 },
-  empty: { color: COLORS.textSecondary, textAlign: "center", marginTop: 32 },
   title: { color: COLORS.textPrimary, fontSize: 15, fontWeight: "700" },
 
 });
