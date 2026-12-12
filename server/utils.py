@@ -199,3 +199,353 @@ def get_cached_stream(vid: str) -> Optional[dict]:
 def set_cached_stream(vid: str, data: dict):
     with _cache_lock:
         _stream_cache[vid] = {"data": data, "ts": time.time()}
+
+#boc tach chuyen du lieu tho sang diinh dang chuan
+def _parse_ytm_responsive_item(item: dict) -> Optional[dict]:
+    if not isinstance(item, dict):
+        return None
+
+    vid = (item.get("playlistItemData") or {}).get("videoId") or ""
+    if not vid:
+        for ep in collect_by_key(item, "watchEndpoint"):
+            if isinstance(ep, dict) and ep.get("videoId"):
+                vid = ep["videoId"]
+                break
+    if not vid:
+        return None
+
+    cols = item.get("flexColumns") or []
+    if len(cols) < 2:
+        return None
+
+    col0_runs = (((cols[0].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}).get("runs"))
+    col1_runs = (((cols[1].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}).get("runs"))
+    title = _join_runs(col0_runs)
+    if not title:
+        return None
+
+    artist_names = []
+    for r in col1_runs or []:
+        pt = (
+            (((r.get("navigationEndpoint") or {}).get("browseEndpoint") or {})
+             .get("browseEndpointContextSupportedConfigs") or {})
+            .get("browseEndpointContextMusicConfig") or {}
+        ).get("pageType")
+        if pt == "MUSIC_PAGE_TYPE_ARTIST" and r.get("text"):
+            artist_names.append(r["text"].strip())
+
+    segments = [s.strip() for s in _join_runs(col1_runs).split(" • ") if s.strip()]
+    duration = "3:45"
+    for seg in reversed(segments):
+        if re.match(r"^\d{1,2}:\d{2}(:\d{2})?$", seg):
+            duration = seg
+            break
+
+    artist = ", ".join(artist_names)
+    if not artist:
+        for seg in segments:
+            if not re.match(r"^(bài hát|song|video|đĩa đơn|single|album|ep)$", seg, re.I) and not re.match(
+                r"^\d{1,2}:\d{2}(:\d{2})?$", seg
+            ):
+                artist = seg
+                break
+    artist = artist or "Nghệ sĩ"
+
+    thumbs = (((item.get("thumbnail") or {}).get("musicThumbnailRenderer") or {}).get("thumbnail") or {}).get("thumbnails") or []
+    raw_thumb = thumbs[-1].get("url", "") if thumbs and isinstance(thumbs[-1], dict) else ""
+
+    song = {
+        "videoId": vid,
+        "title": title,
+        "artist": artist,
+        "duration": duration,
+        "thumbnail": _upgrade_yt_thumb(raw_thumb, vid),
+    }
+    with _cache_lock:
+        _song_meta_cache[vid] = {
+            "title": title,
+            "artist": artist,
+            "durationSec": parse_duration_sec(duration),
+        }
+    return song
+#tu dong dong bo clientversion, visitordata va cau hinh client tu yt-dlp
+def sync_ytm_runtime_config(force: bool = False):
+    now = time.time()
+    if not force and (now - _client_sync_state["ts"]) < CLIENT_SYNC_TTL:
+        return
+
+    with _cache_lock:
+        if not force and (now - _client_sync_state["ts"]) < CLIENT_SYNC_TTL:
+            return
+        _client_sync_state["ts"] = now
+
+    try:
+        r_sw = requests.get("https://music.youtube.com/sw.js_data", headers=YTM_HEADERS, timeout=6)
+        if r_sw.status_code == 200:
+            m_ver = re.search(r'"(1\.\d{8}\.\d{2}\.\d{2})"', r_sw.text)
+            m_vis = re.search(r'"(Cg[A-Za-z0-9_%-]{20,})"', r_sw.text)
+            with _cache_lock:
+                if m_ver:
+                    WEB_REMIX_CTX["client"]["clientVersion"] = m_ver.group(1)
+                if m_vis:
+                    _client_sync_state["visitorData"] = unquote(m_vis.group(1))
+    except Exception:
+        pass
+
+    try:
+        r_py = requests.get(YTDLP_BASE_URL, timeout=8)
+        if r_py.status_code == 200:
+            parsed = []
+            for m in re.finditer(r"'([a-z0-9_]+)'\s*:\s*\{([\s\S]*?)\n    \},", r_py.text):
+                key, blk = m.group(1), m.group(2)
+                if "'REQUIRE_JS_PLAYER': False" not in blk:
+                    continue
+                if "GVS_PO_TOKEN_POLICY" in blk and "required=True" in blk:
+                    continue
+                if "'REQUIRE_AUTH': True" in blk:
+                    continue
+                cname = re.search(r"'clientName'\s*:\s*'([^']+)'", blk)
+                cver = re.search(r"'clientVersion'\s*:\s*'([^']+)'", blk)
+                cid = re.search(r"'INNERTUBE_CONTEXT_CLIENT_NAME'\s*:\s*(\d+)", blk)
+                if not (cname and cver and cid):
+                    continue
+                ua = re.search(r"'userAgent'\s*:\s*'([^']+)'", blk)
+                client_dict = {"clientName": cname.group(1), "clientVersion": cver.group(1)}
+                for field in ("deviceMake", "deviceModel", "osName", "osVersion"):
+                    fm = re.search(rf"'{field}'\s*:\s*'([^']+)'", blk)
+                    if fm:
+                        client_dict[field] = fm.group(1)
+                parsed.append(
+                    {
+                        "key": key,
+                        "clientId": cid.group(1),
+                        "userAgent": ua.group(1) if ua else YTM_HEADERS["User-Agent"],
+                        "client": client_dict,
+                    }
+                )
+            if parsed:
+                order = {"ios_producer": 0, "visionos": 1}
+                parsed.sort(key=lambda x: order.get(x["key"], 9))
+                with _cache_lock:
+                    _player_clients[:] = parsed[:2]
+    except Exception:
+        pass
+#tim kiem bai hat ttren web
+def yt_web_search_songs(query: str, limit: int = 18, exclude_id: str = "") -> List[dict]:
+    resp = requests.post(
+        "https://www.youtube.com/youtubei/v1/search?prettyPrint=false",
+        json={
+            "context": {
+                "client": {
+                    "clientName": "WEB",
+                    "clientVersion": "2.20261130.01.00",
+                    "hl": "vi",
+                    "gl": "VN",
+                }
+            },
+            "query": query.strip(),
+        },
+        headers={"User-Agent": YTM_HEADERS["User-Agent"], "Content-Type": "application/json"},
+        timeout=8,
+    )
+    resp.raise_for_status()
+    songs, seen = [], {exclude_id} if exclude_id else set()
+    for vr in collect_by_key(resp.json(), "videoRenderer"):
+        if not isinstance(vr, dict):
+            continue
+        vid = vr.get("videoId")
+        if not vid or vid in seen:
+            continue
+        duration = (vr.get("lengthText") or {}).get("simpleText") or _join_runs((vr.get("lengthText") or {}).get("runs"))
+        dur_sec = parse_duration_sec(duration)
+        if not duration or dur_sec <= 45 or dur_sec > 900:
+            continue
+        raw_title = _join_runs((vr.get("title") or {}).get("runs"))
+        if not raw_title:
+            continue
+        owner = _join_runs((vr.get("ownerText") or vr.get("longBylineText") or {}).get("runs"))
+        artist = re.sub(r"\s*(-\s*Topic|Official|VEVO)$", "", owner or "", flags=re.I).strip() or "Nghệ sĩ"
+        thumbs = (vr.get("thumbnail") or {}).get("thumbnails") or []
+        raw_thumb = thumbs[-1].get("url", "") if thumbs else ""
+        song = {
+            "videoId": vid,
+            "title": raw_title,
+            "artist": artist,
+            "duration": duration,
+            "thumbnail": _upgrade_yt_thumb(raw_thumb, vid),
+        }
+        with _cache_lock:
+            _song_meta_cache[vid] = {"title": raw_title, "artist": artist, "durationSec": dur_sec}
+        seen.add(vid)
+        songs.append(song)
+        if len(songs) >= limit:
+            break
+    return songs
+#tim kiem qua app youtube music
+def ytm_search_songs(query: str, limit: int = 18) -> List[dict]:
+    sync_ytm_runtime_config(False)
+    songs, seen = [], set()
+    try:
+        resp = requests.post(
+            "https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
+            json={"context": WEB_REMIX_CTX, "query": query.strip(), "params": YTM_SONGS_PARAMS},
+            headers=YTM_HEADERS,
+            timeout=7,
+        )
+        if resp.status_code == 200:
+            for r in collect_by_key(resp.json(), "musicResponsiveListItemRenderer"):
+                parsed = _parse_ytm_responsive_item(r)
+                if parsed and parsed["videoId"] not in seen:
+                    seen.add(parsed["videoId"])
+                    songs.append(parsed)
+                    if len(songs) >= limit:
+                        break
+    except Exception:
+        pass
+
+    if len(songs) < min(limit, 10):
+        try:
+            for item in yt_web_search_songs(f"{query.strip()} official audio", limit):
+                if item["videoId"] not in seen:
+                    seen.add(item["videoId"])
+                    songs.append(item)
+                    if len(songs) >= limit:
+                        break
+        except Exception:
+            pass
+    return songs
+#lay dsach bai hat thinh hanh
+def ytm_home_songs(limit: int = 20) -> List[dict]:
+    songs, seen = [], set()
+    try:
+        resp = requests.post(
+            "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
+            json={"context": WEB_REMIX_CTX, "browseId": "FEmusic_home"},
+            headers=YTM_HEADERS,
+            timeout=9,
+        )
+        if resp.status_code == 200:
+            for r in collect_by_key(resp.json(), "musicResponsiveListItemRenderer"):
+                parsed = _parse_ytm_responsive_item(r)
+                if parsed and parsed["videoId"] not in seen:
+                    seen.add(parsed["videoId"])
+                    songs.append(parsed)
+    except Exception:
+        pass
+
+    if len(songs) < limit:
+        try:
+            for item in ytm_search_songs("nhạc trẻ việt nam hot", limit):
+                if item["videoId"] not in seen:
+                    seen.add(item["videoId"])
+                    songs.append(item)
+        except Exception:
+            pass
+
+    return songs[:limit]
+#dsach bai hat goi y
+def ytm_related_songs(video_id: str, limit: int = 14) -> List[dict]:
+    resp = requests.post(
+        "https://music.youtube.com/youtubei/v1/next?prettyPrint=false",
+        json={
+            "context": WEB_REMIX_CTX,
+            "videoId": video_id,
+            "playlistId": f"RDAMVM{video_id}",
+            "isAudioOnly": True,
+            "enablePersistentPlaylistPanel": True,
+        },
+        headers=YTM_HEADERS,
+        timeout=9,
+    )
+    resp.raise_for_status()
+    related, seen = [], {video_id}
+    for p in collect_by_key(resp.json(), "playlistPanelVideoRenderer"):
+        vid = p.get("videoId") if isinstance(p, dict) else None
+        if not vid or vid in seen:
+            continue
+        title = _join_runs((p.get("title") or {}).get("runs"))
+        if not title:
+            continue
+        artist = _join_runs((p.get("shortBylineText") or {}).get("runs")) or "Nghệ sĩ"
+        duration = _join_runs((p.get("lengthText") or {}).get("runs")) or "3:45"
+        thumbs = (p.get("thumbnail") or {}).get("thumbnails") or []
+        raw_thumb = thumbs[-1].get("url", "") if thumbs else ""
+
+        seen.add(vid)
+        related.append(
+            {
+                "videoId": vid,
+                "title": title,
+                "artist": artist,
+                "duration": duration,
+                "thumbnail": _upgrade_yt_thumb(raw_thumb, vid),
+            }
+        )
+        if len(related) >= limit:
+            break
+    return related
+
+def _try_extract_with_clients(video_id: str) -> Optional[dict]:
+    with _cache_lock:
+        clients = list(_player_clients)
+        vis = _client_sync_state.get("visitorData") or ""
+
+    for entry in clients:
+        try:
+            client_payload = {**entry["client"], "hl": "vi", "gl": "VN"}
+            headers = {
+                "User-Agent": entry["userAgent"],
+                "Content-Type": "application/json",
+                "X-YouTube-Client-Name": str(entry["clientId"]),
+                "X-YouTube-Client-Version": entry["client"]["clientVersion"],
+            }
+            if vis:
+                client_payload["visitorData"] = vis
+                headers["X-Goog-Visitor-Id"] = vis
+
+            resp = requests.post(
+                "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+                json={
+                    "videoId": video_id,
+                    "context": {"client": client_payload},
+                    "contentCheckOk": True,
+                    "racyCheckOk": True,
+                },
+                headers=headers,
+                timeout=4,
+            )
+            if resp.status_code != 200:
+                continue
+            data = resp.json()
+            status = (data.get("playabilityStatus") or {}).get("status")
+            if status == "LOGIN_REQUIRED":
+                return None
+            if status != "OK":
+                continue
+            sd = data.get("streamingData") or {}
+            formats = sd.get("adaptiveFormats") or []
+            m4a_list = sorted(
+                [f for f in formats if "audio/mp4" in (f.get("mimeType") or "") and f.get("url")],
+                key=lambda x: int(x.get("bitrate") or 0),
+                reverse=True,
+            )
+            chosen = m4a_list[0] if m4a_list else None
+            hls_master = sd.get("hlsManifestUrl") or ""
+            stream_url = (chosen.get("url") if chosen else "") or hls_master
+            if not stream_url:
+                continue
+
+            return {
+                "streamUrl": stream_url,
+                "hlsUrl": hls_master,
+                "downloadUrl": chosen["url"] if chosen else stream_url,
+                "durationSeconds": int((data.get("videoDetails") or {}).get("lengthSeconds") or 0),
+                "contentLength": int(chosen.get("contentLength") or 0) if chosen else 0,
+                "ext": "m4a",
+            }
+        except Exception:
+            continue
+    return None
+def ytm_extract_stream(video_id: str) -> Optional[dict]:
+    sync_ytm_runtime_config(False)
+    return _try_extract_with_clients(video_id)

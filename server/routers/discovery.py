@@ -1,4 +1,21 @@
 from fastapi import APIRouter, Query
+
+
+from utils import (
+    FALLBACK_SONGS,
+    MOOD_QUERIES,
+    clean_title,
+    fetch_zing_chart,
+    get_cached_catalog,
+    lookup_song_meta,
+    normalize_text,
+    search_zing_songs,
+    set_cached_catalog,
+    ytm_home_songs,
+    ytm_related_songs,
+    ytm_search_songs,
+)
+
 from utils import FALLBACK_SONGS, normalize_text
 
 router = APIRouter(tags=["Discovery"])
