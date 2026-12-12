@@ -57,7 +57,7 @@ export default function SearchScreen() {
             <TouchableOpacity style={styles.row} onPress={() => playSong(item, results)}>
               <Image source={{ uri: item.thumbnail }} style={styles.thumb} />
               <View style={styles.info}>
-                <Text style={styles.info} numberOfLines={1}>{item.tittle}</Text>
+                <Text style={styles.info} numberOfLines={1}>{item.title}</Text>
                 <Text style={styles.artist} numberOfLines={1}>{item.artist} • {item.duration}</Text>
               </View>
               {/*doi mau icon liked */}
@@ -113,7 +113,7 @@ const styles = StyleSheet.create({
   info: { flex: 1 },
   artist: { color: COLORS.textSecondary, fontSize: 12, marginTop: 3 },
   empty: { color: COLORS.textSecondary, textAlign: "center", marginTop: 32 },
-  tittle: { color: COLORS.textPrimary, fontSize: 15, fontWeight: "700" },
+  title: { color: COLORS.textPrimary, fontSize: 15, fontWeight: "700" },
 
 });
 
