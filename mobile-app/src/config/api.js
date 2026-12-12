@@ -56,16 +56,20 @@ export async function getHomeSongs() {
   }
 }
 
-export async function getMoodSongs() {
-  return SAMPLE_SONGS;
+export async function getMoodSongs(genre = "tat-ca") {
+  try {
+    const data = await requestJson(`/moods?genre=${encodeURIComponent(genre)}`);
+    return Array.isArray(data) && data.length ? data : SAMPLE_SONGS;
+  } catch (_) {
+    return SAMPLE_SONGS;
+  }
 }
 
 export async function searchSongs(query) {
-  const kw = (query || "").trim().toLowerCase();
-  if (!kw) return [];
-  return SAMPLE_SONGS.filter(
-    (s) => s.title.toLowerCase().includes(kw) || s.artist.toLowerCase().includes(kw)
-  );
+  const q = (query || "").trim();
+  if (!q) return [];
+  const data = await requestJson(`/search?q=${encodeURIComponent(q)}`);
+  return Array.isArray(data) ? data : [];
 }
 
 export function hasCachedSearchQuery() {
@@ -73,14 +77,39 @@ export function hasCachedSearchQuery() {
 }
 
 export async function getRelatedSongs(videoId) {
-  return SAMPLE_SONGS.filter((s) => s.videoId !== videoId);
+  if(!videoId) return [];
+  try {
+    const data = await requestJson(`/related/${encodeURIComponent(videoId)}`);
+    return Array.isArray(data) ? data : [];
+  } catch (_) {
+    return SAMPLE_SONGS.filter((s) => s.videoId !== videoId);
+  }
 }
-
-export async function getLyrics(trackName) {
-  return { syncedLyrics: "", plainLyrics: `Lời bài hát mẫu: ${trackName || ""}` };
+export async function getStreamInfo(videoId) {
+  return requestJson(`/stream/${encodeURIComponent(videoId)}`);
+}
+export async function getLyrics(trackName, artistName = "",videoId = "",duration = "") {
+  const qs = 
+  `track_name=${encodeURIComponent(trackName || "")}` +
+  `&artist_name=${encodeURIComponent(artistName || "")}` +
+  `&video_id=${encodeURIComponent(videoId || "")}` +
+  `&duration=${encodeURIComponent(duration || "")}`;
+  return requestJson(`/Lyrics?${qs}`);
 }
 
 export async function translateLyricsText(text) {
-  return text || "";
+  const data = await requestJson(`translate?text=${encodeURIComponent(text || "")}`);
+  return data?.translateLyricsText || "";
 }
-
+export async function authRegisterApi(payload) {
+  return requestJson("/auth/register",{method: "POST",body: payload});
+}
+export async function authLoginApi(payload) {
+  return requestJson("/auth/login", {method: "POST", body: payload});
+}
+export async function getUserSyncApi(username,token) {
+  return requestJson(`/user/sync?username=${encodeURIComponent(username)}&token=${encodeURIComponent(token)}`);
+}
+export async function putUserSyncApi(payload) {
+  return requestJson("/user/sync", {method: "PUT", body: payload});
+}
