@@ -549,3 +549,165 @@ def _try_extract_with_clients(video_id: str) -> Optional[dict]:
 def ytm_extract_stream(video_id: str) -> Optional[dict]:
     sync_ytm_runtime_config(False)
     return _try_extract_with_clients(video_id)
+#khoi tao va uu phien session+cookie
+def _get_zing_session() -> requests.Session:
+    sess = getattr(_thread_local, "zing_session", None)
+    now = time.time()
+    if sess is None or (now - getattr(_thread_local, "zing_init_at", 0)) > 3600:
+        sess = requests.Session()
+        sess.headers.update(
+            {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Referer": "https://zingmp3.vn/",
+            }
+        )
+        try:
+            sess.get("https://zingmp3.vn", timeout=5)
+        except Exception:
+            pass
+        _thread_local.zing_session = sess
+        _thread_local.zing_init_at = now
+    return sess
+#tao bo tham so va chu ky bao mat
+def build_signed_zing_params(api_path: str, extra_params: Optional[dict] = None) -> dict:
+    ctime = str(int(time.time()))
+    sign_params = {"ctime": ctime, "version": ZING_VERSION}
+    if extra_params:
+        for key in ("id", "type", "page", "count"):
+            if key in extra_params and extra_params[key] is not None:
+                sign_params[key] = str(extra_params[key])
+
+    raw = "".join(f"{k}={sign_params[k]}" for k in sorted(sign_params.keys()))
+    h256 = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    sig = hmac.new(
+        ZING_SECRET.encode("utf-8"),
+        f"{api_path}{h256}".encode("utf-8"),
+        hashlib.sha512,
+    ).hexdigest()
+
+    return {
+        **(extra_params or {}),
+        "ctime": ctime,
+        "version": ZING_VERSION,
+        "sig": sig,
+        "apiKey": ZING_API_KEY,
+    }
+#get 
+def zing_get(api_path: str, extra_params: Optional[dict] = None) -> dict:
+    sess = _get_zing_session()
+    params = build_signed_zing_params(api_path, extra_params)
+    resp = sess.get(f"https://zingmp3.vn{api_path}", params=params, timeout=7)
+    resp.raise_for_status()
+    return resp.json()
+#chuan hoa
+def normalize_zing_song(item: dict, require_free: bool = True) -> Optional[dict]:
+    if not isinstance(item, dict):
+        return None
+    encode_id = (item.get("encodeId") or "").strip()
+    if not encode_id:
+        return None
+    is_free = item.get("streamingStatus", 1) == 1
+    if require_free and not is_free:
+        return None
+
+    vid = f"zm_{encode_id}"
+    title = (item.get("title") or "").strip() or "Bài hát"
+    artist = (item.get("artistsNames") or "").strip() or "Nghệ sĩ"
+    dur_sec = int(item.get("duration") or 0)
+    raw_thumb = item.get("thumbnailM") or item.get("thumbnail") or ""
+    thumbnail = re.sub(r"w\d+_r1x1", "w600_r1x1", raw_thumb) if raw_thumb else ""
+
+    with _cache_lock:
+        _song_meta_cache[vid] = {
+            "title": title,
+            "artist": artist,
+            "durationSec": dur_sec,
+            "zingId": encode_id,
+        }
+    return {
+        "videoId": vid,
+        "title": title,
+        "artist": artist,
+        "duration": format_mmss(dur_sec) if dur_sec > 0 else "3:45",
+        "thumbnail": thumbnail,
+    }
+#lay dsach bai hat bang xep hang
+def fetch_zing_chart(limit: int = 20) -> List[dict]:
+    data = zing_get("/api/v2/page/get/chart-home")
+    rt_items = ((data.get("data") or {}).get("RTChart") or {}).get("items") or []
+    songs, seen = [], set()
+    for item in rt_items:
+        parsed = normalize_zing_song(item, require_free=True)
+        if parsed and parsed["videoId"] not in seen:
+            seen.add(parsed["videoId"])
+            songs.append(parsed)
+            if len(songs) >= limit:
+                break
+    return songs
+#tim kiem theo tu khoA
+def search_zing_songs(query: str, limit: int = 16) -> List[dict]:
+    data = zing_get("/api/v2/search/multi", {"q": query})
+    raw_songs = (data.get("data") or {}).get("songs") or []
+    songs, seen = [], set()
+    for item in raw_songs:
+        parsed = normalize_zing_song(item, require_free=True)
+        if parsed and parsed["videoId"] not in seen:
+            seen.add(parsed["videoId"])
+            songs.append(parsed)
+            if len(songs) >= limit:
+                break
+    return songs
+#tra cuu ngc
+def lookup_song_meta(vid: str) -> dict:
+    with _cache_lock:
+        if vid in _song_meta_cache:
+            return dict(_song_meta_cache[vid])
+
+    meta = {"title": "", "artist": "", "durationSec": 0, "zingId": ""}
+    if vid.startswith("zm_"):
+        zid = vid[3:]
+        meta["zingId"] = zid
+        try:
+            d = (zing_get("/api/v2/song/get/info", {"id": zid}).get("data")) or {}
+            if d.get("encodeId"):
+                normalize_zing_song(d, require_free=False)
+                with _cache_lock:
+                    return dict(_song_meta_cache.get(vid, meta))
+        except Exception:
+            pass
+        return meta
+
+    if vid.startswith("it_") and vid[3:].isdigit():
+        try:
+            resp = requests.get(
+                "https://itunes.apple.com/lookup",
+                params={"id": vid[3:], "country": "VN"},
+                timeout=6,
+            )
+            results = resp.json().get("results") if resp.status_code == 200 else []
+            if results:
+                meta["title"] = (results[0].get("trackName") or "").strip()
+                meta["artist"] = (results[0].get("artistName") or "").strip()
+                meta["durationSec"] = int(round((results[0].get("trackTimeMillis") or 0) / 1000))
+                with _cache_lock:
+                    _song_meta_cache[vid] = meta
+        except Exception:
+            pass
+        return meta
+
+    try:
+        resp = requests.get(
+            "https://www.youtube.com/oembed",
+            params={"url": f"https://www.youtube.com/watch?v={vid}", "format": "json"},
+            timeout=6,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            author = re.sub(r"\s*(-\s*Topic|Official)$", "", data.get("author_name") or "", flags=re.I).strip()
+            meta["title"] = clean_title(data.get("title") or "")
+            meta["artist"] = author
+            with _cache_lock:
+                _song_meta_cache[vid] = meta
+    except Exception:
+        pass
+    return meta
