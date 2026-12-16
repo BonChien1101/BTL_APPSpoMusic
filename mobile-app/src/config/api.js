@@ -2,6 +2,15 @@ import { SAMPLE_SONGS } from "./theme";
 
 export const BASE_URL = "http://localhost:8000";
 
+async function fetchApiJson(path) {
+  const response = await fetch(`${BASE_URL}${path}`);
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Yêu cầu API thất bại (${response.status}): ${detail}`);
+  }
+  return response.json();
+}
+
 export function getActiveServerUrl() {
   return BASE_URL;
 }
@@ -38,8 +47,26 @@ export async function getRelatedSongs(videoId) {
   return SAMPLE_SONGS.filter((s) => s.videoId !== videoId);
 }
 
-export async function getLyrics(trackName) {
-  return { syncedLyrics: "", plainLyrics: `Lời bài hát mẫu: ${trackName || ""}` };
+export async function getStreamInfo(videoId) {
+  const encodedId = encodeURIComponent(videoId);
+  const streamInfo = await fetchApiJson(`/stream/${encodedId}`);
+  if (!streamInfo.streamUrl) {
+    throw new Error("Máy chủ không trả về luồng âm thanh cho bài hát này.");
+  }
+  return {
+    ...streamInfo,
+    streamUrl: `${BASE_URL}/audio/${encodedId}`,
+  };
+}
+
+export async function getLyrics(trackName, artistName = "", videoId = "", duration = "") {
+  const query = new URLSearchParams({
+    track_name: trackName || "",
+    artist_name: artistName || "",
+    video_id: videoId || "",
+    duration: duration || "",
+  });
+  return fetchApiJson(`/lyrics?${query.toString()}`);
 }
 
 export async function translateLyricsText(text) {
