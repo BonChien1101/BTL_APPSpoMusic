@@ -44,7 +44,14 @@ export function hasCachedSearchQuery() {
 }
 
 export async function getRelatedSongs(videoId) {
-  return SAMPLE_SONGS.filter((s) => s.videoId !== videoId);
+  const encodedId = encodeURIComponent(videoId);
+  return fetchApiJson(`/related/${encodedId}`);
+}
+
+export async function resolveWebYoutubeId(query, excludeVideoId = "") {
+  const params = new URLSearchParams({ q: query, exclude: excludeVideoId });
+  const result = await fetchApiJson(`/resolve-yt?${params.toString()}`);
+  return result.videoId || "";
 }
 
 export async function getStreamInfo(videoId) {
@@ -70,6 +77,9 @@ export async function getLyrics(trackName, artistName = "", videoId = "", durati
 }
 
 export async function translateLyricsText(text) {
-  return text || "";
+  if (!text) return "";
+  const query = new URLSearchParams({ text });
+  const result = await fetchApiJson(`/translate?${query.toString()}`);
+  return result.translatedText || "";
 }
 
