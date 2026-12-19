@@ -2,11 +2,21 @@
   "expo": {
     "name": "SpoMusic",
     "slug": "spomusic",
-    "version": "1.0.0",
+    "version": "1.2.0",
+    "runtimeVersion": "spomusic-sdk58-v1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#161114",
+    "updates": {
+      "url": "https://u.expo.dev/d19bf757-5add-4cdc-b49c-21c2915fe56b",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": {
+        "expo-channel-name": "preview"
+      }
+    },
     "splash": {
       "image": "./assets/icon.png",
       "resizeMode": "contain",
@@ -15,13 +25,20 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.btl.spomusic",
+      "buildNumber": "3",
       "infoPlist": {
-        "UIBackgroundModes": ["audio"],
-        "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": true }
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": [
+          "audio"
+        ],
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
       }
     },
     "android": {
       "package": "com.btl.spomusic",
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#161114"
@@ -29,13 +46,27 @@
       "permissions": [
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-        "WAKE_LOCK"
+        "WAKE_LOCK",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ]
     },
     "plugins": [
-      ["expo-audio", { "enableBackgroundPlayback": true }],
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": true
+        }
+      ],
       "./plugins/withCleartextTraffic"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "d19bf757-5add-4cdc-b49c-21c2915fe56b"
+      }
+    },
+    "owner": "chientc1101"
   }
 }
-
