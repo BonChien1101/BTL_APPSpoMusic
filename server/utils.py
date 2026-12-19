@@ -200,6 +200,132 @@ def set_cached_stream(vid: str, data: dict):
     with _cache_lock:
         _stream_cache[vid] = {"data": data, "ts": time.time()}
 
+
+def _get_zing_session() -> requests.Session:
+    session = getattr(_thread_local, "zing_session", None)
+    now = time.time()
+    if session is None or now - getattr(_thread_local, "zing_init_at", 0) > 3600:
+        session = requests.Session()
+        session.headers.update(
+            {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Referer": "https://zingmp3.vn/",
+            }
+        )
+        try:
+            session.get("https://zingmp3.vn", timeout=5)
+        except requests.RequestException:
+            pass
+        _thread_local.zing_session = session
+        _thread_local.zing_init_at = now
+    return session
+
+
+def build_signed_zing_params(api_path: str, extra_params: Optional[dict] = None) -> dict:
+    ctime = str(int(time.time()))
+    sign_params = {"ctime": ctime, "version": ZING_VERSION}
+    for key in ("id", "type", "page", "count"):
+        if extra_params and extra_params.get(key) is not None:
+            sign_params[key] = str(extra_params[key])
+
+    raw = "".join(f"{key}={sign_params[key]}" for key in sorted(sign_params))
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    signature = hmac.new(
+        ZING_SECRET.encode("utf-8"),
+        f"{api_path}{digest}".encode("utf-8"),
+        hashlib.sha512,
+    ).hexdigest()
+    return {
+        **(extra_params or {}),
+        "ctime": ctime,
+        "version": ZING_VERSION,
+        "sig": signature,
+        "apiKey": ZING_API_KEY,
+    }
+
+
+def zing_get(api_path: str, extra_params: Optional[dict] = None) -> dict:
+    session = _get_zing_session()
+    params = build_signed_zing_params(api_path, extra_params)
+    response = session.get(f"https://zingmp3.vn{api_path}", params=params, timeout=7)
+    response.raise_for_status()
+    return response.json()
+
+
+def lookup_song_meta(vid: str) -> dict:
+    with _cache_lock:
+        cached = _song_meta_cache.get(vid)
+        if cached:
+            return dict(cached)
+
+    for song in FALLBACK_SONGS:
+        if song["videoId"] == vid:
+            return {
+                "title": song["title"],
+                "artist": song["artist"],
+                "durationSec": parse_duration_sec(song.get("duration", "")),
+            }
+
+    meta = {"title": "", "artist": "", "durationSec": 0, "zingId": ""}
+    if vid.startswith("zm_"):
+        zing_id = vid[3:]
+        meta["zingId"] = zing_id
+        try:
+            song = (zing_get("/api/v2/song/get/info", {"id": zing_id}).get("data")) or {}
+            if song.get("encodeId"):
+                meta.update(
+                    {
+                        "title": (song.get("title") or "").strip(),
+                        "artist": (song.get("artistsNames") or "").strip(),
+                        "durationSec": int(song.get("duration") or 0),
+                    }
+                )
+                with _cache_lock:
+                    _song_meta_cache[vid] = dict(meta)
+        except requests.RequestException:
+            pass
+        return meta
+
+    if vid.startswith("it_") and vid[3:].isdigit():
+        try:
+            response = requests.get(
+                "https://itunes.apple.com/lookup",
+                params={"id": vid[3:], "country": "VN"},
+                timeout=6,
+            )
+            results = response.json().get("results") if response.status_code == 200 else []
+            if results:
+                meta.update(
+                    {
+                        "title": (results[0].get("trackName") or "").strip(),
+                        "artist": (results[0].get("artistName") or "").strip(),
+                        "durationSec": int(round((results[0].get("trackTimeMillis") or 0) / 1000)),
+                    }
+                )
+                with _cache_lock:
+                    _song_meta_cache[vid] = dict(meta)
+        except (requests.RequestException, ValueError, TypeError):
+            pass
+        return meta
+
+    try:
+        response = requests.get(
+            "https://www.youtube.com/oembed",
+            params={"url": f"https://www.youtube.com/watch?v={vid}", "format": "json"},
+            timeout=6,
+        )
+        if response.status_code == 200:
+            data = response.json()
+            meta["title"] = clean_title(data.get("title") or "")
+            meta["artist"] = re.sub(
+                r"\s*(-\s*Topic|Official)$", "", data.get("author_name") or "", flags=re.I
+            ).strip()
+            with _cache_lock:
+                _song_meta_cache[vid] = dict(meta)
+    except (requests.RequestException, ValueError):
+        pass
+    return meta
+
 #boc tach chuyen du lieu tho sang diinh dang chuan
 def _parse_ytm_responsive_item(item: dict) -> Optional[dict]:
     if not isinstance(item, dict):
