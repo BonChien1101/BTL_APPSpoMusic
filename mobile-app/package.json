@@ -6,7 +6,10 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "build:web": "npx expo export --platform web --output-dir ../server/web --clear && node ./scripts/enhance-web-pwa.mjs",
+    "ota": "npx --yes eas-cli update --channel preview --environment production --non-interactive --message",
+    "ota:expogo": "node -e \"process.env.EXPO_GO_CHANNEL='1'; require('child_process').execSync('npx --yes eas-cli update --channel expo-go --environment production --non-interactive --message \\\"' + (process.argv[1] || 'Cap nhat SpoMusic Expo Go') + '\\\"', {stdio:'inherit'})\""
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.17",
@@ -18,7 +21,6 @@
     "expo": "~58.0.0",
     "expo-asset": "~58.0.21",
     "expo-audio": "~58.0.12",
-    "expo-constants": "~58.0.10",
     "expo-file-system": "~58.0.14",
     "expo-font": "~58.0.12",
     "expo-status-bar": "~58.0.5",
@@ -32,4 +34,3 @@
   },
   "private": true
 }
-
