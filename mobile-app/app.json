@@ -2,7 +2,7 @@
   "expo": {
     "name": "SpoMusic",
     "slug": "spomusic",
-    "version": "1.2.0",
+    "version": "1.0.0",
     "runtimeVersion": "spomusic-sdk58-v1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",

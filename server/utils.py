@@ -200,7 +200,7 @@ def set_cached_stream(vid: str, data: dict):
     with _cache_lock:
         _stream_cache[vid] = {"data": data, "ts": time.time()}
 
-
+#khoi tao va uu phien session+cookie
 def _get_zing_session() -> requests.Session:
     session = getattr(_thread_local, "zing_session", None)
     now = time.time()
@@ -221,29 +221,6 @@ def _get_zing_session() -> requests.Session:
     return session
 
 
-def build_signed_zing_params(api_path: str, extra_params: Optional[dict] = None) -> dict:
-    ctime = str(int(time.time()))
-    sign_params = {"ctime": ctime, "version": ZING_VERSION}
-    for key in ("id", "type", "page", "count"):
-        if extra_params and extra_params.get(key) is not None:
-            sign_params[key] = str(extra_params[key])
-
-    raw = "".join(f"{key}={sign_params[key]}" for key in sorted(sign_params))
-    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-    signature = hmac.new(
-        ZING_SECRET.encode("utf-8"),
-        f"{api_path}{digest}".encode("utf-8"),
-        hashlib.sha512,
-    ).hexdigest()
-    return {
-        **(extra_params or {}),
-        "ctime": ctime,
-        "version": ZING_VERSION,
-        "sig": signature,
-        "apiKey": ZING_API_KEY,
-    }
-
-
 def zing_get(api_path: str, extra_params: Optional[dict] = None) -> dict:
     session = _get_zing_session()
     params = build_signed_zing_params(api_path, extra_params)
@@ -251,7 +228,7 @@ def zing_get(api_path: str, extra_params: Optional[dict] = None) -> dict:
     response.raise_for_status()
     return response.json()
 
-
+#tra cuu ngc
 def lookup_song_meta(vid: str) -> dict:
     with _cache_lock:
         cached = _song_meta_cache.get(vid)
@@ -676,24 +653,7 @@ def ytm_extract_stream(video_id: str) -> Optional[dict]:
     sync_ytm_runtime_config(False)
     return _try_extract_with_clients(video_id)
 #khoi tao va uu phien session+cookie
-def _get_zing_session() -> requests.Session:
-    sess = getattr(_thread_local, "zing_session", None)
-    now = time.time()
-    if sess is None or (now - getattr(_thread_local, "zing_init_at", 0)) > 3600:
-        sess = requests.Session()
-        sess.headers.update(
-            {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-                "Referer": "https://zingmp3.vn/",
-            }
-        )
-        try:
-            sess.get("https://zingmp3.vn", timeout=5)
-        except Exception:
-            pass
-        _thread_local.zing_session = sess
-        _thread_local.zing_init_at = now
-    return sess
+
 #tao bo tham so va chu ky bao mat
 def build_signed_zing_params(api_path: str, extra_params: Optional[dict] = None) -> dict:
     ctime = str(int(time.time()))
@@ -718,13 +678,7 @@ def build_signed_zing_params(api_path: str, extra_params: Optional[dict] = None)
         "sig": sig,
         "apiKey": ZING_API_KEY,
     }
-#get 
-def zing_get(api_path: str, extra_params: Optional[dict] = None) -> dict:
-    sess = _get_zing_session()
-    params = build_signed_zing_params(api_path, extra_params)
-    resp = sess.get(f"https://zingmp3.vn{api_path}", params=params, timeout=7)
-    resp.raise_for_status()
-    return resp.json()
+
 #chuan hoa
 def normalize_zing_song(item: dict, require_free: bool = True) -> Optional[dict]:
     if not isinstance(item, dict):
@@ -783,57 +737,3 @@ def search_zing_songs(query: str, limit: int = 16) -> List[dict]:
             if len(songs) >= limit:
                 break
     return songs
-#tra cuu ngc
-def lookup_song_meta(vid: str) -> dict:
-    with _cache_lock:
-        if vid in _song_meta_cache:
-            return dict(_song_meta_cache[vid])
-
-    meta = {"title": "", "artist": "", "durationSec": 0, "zingId": ""}
-    if vid.startswith("zm_"):
-        zid = vid[3:]
-        meta["zingId"] = zid
-        try:
-            d = (zing_get("/api/v2/song/get/info", {"id": zid}).get("data")) or {}
-            if d.get("encodeId"):
-                normalize_zing_song(d, require_free=False)
-                with _cache_lock:
-                    return dict(_song_meta_cache.get(vid, meta))
-        except Exception:
-            pass
-        return meta
-
-    if vid.startswith("it_") and vid[3:].isdigit():
-        try:
-            resp = requests.get(
-                "https://itunes.apple.com/lookup",
-                params={"id": vid[3:], "country": "VN"},
-                timeout=6,
-            )
-            results = resp.json().get("results") if resp.status_code == 200 else []
-            if results:
-                meta["title"] = (results[0].get("trackName") or "").strip()
-                meta["artist"] = (results[0].get("artistName") or "").strip()
-                meta["durationSec"] = int(round((results[0].get("trackTimeMillis") or 0) / 1000))
-                with _cache_lock:
-                    _song_meta_cache[vid] = meta
-        except Exception:
-            pass
-        return meta
-
-    try:
-        resp = requests.get(
-            "https://www.youtube.com/oembed",
-            params={"url": f"https://www.youtube.com/watch?v={vid}", "format": "json"},
-            timeout=6,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            author = re.sub(r"\s*(-\s*Topic|Official)$", "", data.get("author_name") or "", flags=re.I).strip()
-            meta["title"] = clean_title(data.get("title") or "")
-            meta["artist"] = author
-            with _cache_lock:
-                _song_meta_cache[vid] = meta
-    except Exception:
-        pass
-    return meta
