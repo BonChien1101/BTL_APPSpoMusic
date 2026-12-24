@@ -1,7 +1,7 @@
 {
   "name": "SpoMusic",
   "short_name": "SpoMusic",
-  "description": "Ứng dụng Nghe nhạc Trực tuyến & Ngoại tuyến Đa nền tảng SpoMusic",
+  "description": "Ứng dụng nghe nhạc trực tuyến & lời Karaoke đồng bộ SpoMusic",
   "start_url": "/app",
   "scope": "/",
   "display": "standalone",

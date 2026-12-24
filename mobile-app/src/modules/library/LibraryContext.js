@@ -29,21 +29,25 @@ function sanitizeSongItem(song) {
     videoId: song.videoId,
     title: song.title || "Bài hát",
     artist: song.artist || "Nghệ sĩ",
-    duration: song.duration || "3:45",
+    duration: song.duration && song.duration !== "0:00" ? song.duration : "",
     thumbnail: cleanThumb,
   };
 }
-
 function mergeUniqueSongs(primary = [], secondary = []) {
   const map = new Map();
   for (const item of [...primary, ...secondary]) {
     const clean = sanitizeSongItem(item);
-    if (clean && !map.has(clean.videoId)) {
+    if (!clean) continue;
+    const existing = map.get(clean.videoId);
+    if (!existing) {
       map.set(clean.videoId, clean);
+    } else if (!existing.duration && clean.duration) {
+      map.set(clean.videoId, { ...existing, duration: clean.duration });
     }
   }
   return Array.from(map.values());
 }
+
 
 function mergePlaylists(primary = [], secondary = []) {
   const map = new Map();

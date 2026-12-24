@@ -353,8 +353,10 @@ export default function HomeScreen({ navigation }) {
                         {item.title}
                       </Text>
                       <Text style={styles.trackSub} numberOfLines={1}>
-                        {item.artist} • {item.duration}
+                        {item.artist}
+                        {item.duration ? ` • ${item.duration}` : ""}
                       </Text>
+
                     </View>
 
                     <TouchableOpacity

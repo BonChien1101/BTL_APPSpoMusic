@@ -10,6 +10,7 @@ const CATALOG_TTL_MS = 15 * 60 * 1000;
 const SEARCH_TTL_MS = 10 * 60 * 1000;
 const RELATED_TTL_MS = 20 * 60 * 1000;
 
+
 const DEFAULT_PLAYER_CLIENTS = [
   {
     key: "ios_producer",
@@ -66,6 +67,8 @@ const legacyIdCache = new Map();
 const catalogCache = new Map();
 const searchCache = new Map();
 const relatedCache = new Map();
+const DURATION_RE = /^\d{1,2}:\d{2}(:\d{2})?$/;
+const durationCache = new Map();
 
 function readTtlCache(map, key, ttlMs) {
   const hit = map.get(key);
@@ -158,7 +161,7 @@ export async function syncYtmRuntimeConfig(force = false) {
         }
         if (typeof saved?.syncedAt === "number") runtimeConfig.syncedAt = saved.syncedAt;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const now = Date.now();
@@ -214,7 +217,7 @@ export async function syncYtmRuntimeConfig(force = false) {
           playerClients: runtimeConfig.playerClients,
           syncedAt: runtimeConfig.syncedAt || Date.now(),
         })
-      ).catch(() => {});
+      ).catch(() => { });
     } catch (_) {
     } finally {
       activeSyncPromise = null;
@@ -227,7 +230,7 @@ export async function syncYtmRuntimeConfig(force = false) {
 
 function ensureBackgroundConfigSync() {
   if (!runtimeConfig.sessionRefreshed) {
-    syncYtmRuntimeConfig(false).catch(() => {});
+    syncYtmRuntimeConfig(false).catch(() => { });
   }
 }
 
@@ -327,6 +330,34 @@ async function postJsonWithTimeout(url, body, headers, timeoutMs = 11000) {
   }
 }
 
+function extractYtmDuration(item) {
+  const fixedCols = Array.isArray(item?.fixedColumns) ? item.fixedColumns : [];
+  for (const col of fixedCols) {
+    const textObj = col?.musicResponsiveListItemFixedColumnRenderer?.text;
+    const candidate = (textObj?.simpleText || joinRuns(textObj?.runs) || "").trim();
+    if (DURATION_RE.test(candidate)) return candidate;
+  }
+
+  const flexCols = Array.isArray(item?.flexColumns) ? item.flexColumns : [];
+  for (const col of flexCols) {
+    const textObj = col?.musicResponsiveListItemFlexColumnRenderer?.text;
+    const raw = (textObj?.simpleText || joinRuns(textObj?.runs) || "").trim();
+    const parts = raw
+      .split(/[•·]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (let i = parts.length - 1; i >= 0; i--) {
+      if (DURATION_RE.test(parts[i])) return parts[i];
+    }
+  }
+
+  const lt = item?.lengthText;
+  const ltText = (lt?.simpleText || joinRuns(lt?.runs) || "").trim();
+  if (DURATION_RE.test(ltText)) return ltText;
+
+  return "";
+}
+
 function parseResponsiveSongItem(item) {
   if (!item || typeof item !== "object") return null;
 
@@ -354,13 +385,13 @@ function parseResponsiveSongItem(item) {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  let duration = "3:45";
-  for (let i = segments.length - 1; i >= 0; i--) {
-    if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(segments[i])) {
-      duration = segments[i];
-      break;
-    }
+  let duration = extractYtmDuration(item);
+  if (duration) {
+    durationCache.set(videoId, duration);
+  } else if (durationCache.has(videoId)) {
+    duration = durationCache.get(videoId);
   }
+
 
   let artist = artistRuns.map((r) => r.text.trim()).filter(Boolean).join(", ");
   if (!artist) {
@@ -426,6 +457,55 @@ export async function ytmSearchSongs(query, limit = 18, bypassCache = false) {
   return songs;
 }
 
+async function fetchDurationViaNext(videoId) {
+  if (!videoId || videoId.startsWith("zm_") || videoId.startsWith("it_")) return "";
+  try {
+    const data = await postJsonWithTimeout(
+      "https://music.youtube.com/youtubei/v1/next?prettyPrint=false",
+      {
+        context: getWebRemixContext(),
+        videoId,
+        playlistId: `RDAMVM${videoId}`,
+        isAudioOnly: true,
+      },
+      { Origin: "https://music.youtube.com", Referer: "https://music.youtube.com/" },
+      4500
+    );
+    let matched = "";
+    for (const p of collectByKey(data, "playlistPanelVideoRenderer")) {
+      const pid = p?.videoId;
+      if (!pid) continue;
+      const dur = (p?.lengthText?.simpleText || joinRuns(p?.lengthText?.runs) || "").trim();
+      if (DURATION_RE.test(dur)) {
+        durationCache.set(pid, dur);
+        if (pid === videoId) matched = dur;
+      }
+    }
+    return matched;
+  } catch (_) {
+    return "";
+  }
+}
+
+async function enrichMissingDurations(songs, concurrency = 5) {
+  const missing = songs.filter((s) => s?.videoId && !s.duration);
+  for (let i = 0; i < missing.length; i += concurrency) {
+    const batch = missing.slice(i, i + concurrency);
+    await Promise.all(
+      batch.map(async (song) => {
+        const cached = durationCache.get(song.videoId);
+        if (cached) {
+          song.duration = cached;
+          return;
+        }
+        const dur = await fetchDurationViaNext(song.videoId);
+        if (dur) song.duration = dur;
+      })
+    );
+  }
+}
+
+
 export async function ytmGetHomeSongs(forceRefresh = false) {
   ensureBackgroundConfigSync();
   if (!forceRefresh) {
@@ -441,15 +521,14 @@ export async function ytmGetHomeSongs(forceRefresh = false) {
     ),
     ytmSearchSongs("nhạc trẻ việt nam hot", 20, forceRefresh),
   ]);
-
   const songs = [];
-  const seen = new Set();
+  const byId = new Map();
 
   if (homeRes.status === "fulfilled" && homeRes.value) {
     for (const r of collectByKey(homeRes.value, "musicResponsiveListItemRenderer")) {
       const parsed = parseResponsiveSongItem(r);
-      if (parsed && !seen.has(parsed.videoId)) {
-        seen.add(parsed.videoId);
+      if (parsed && !byId.has(parsed.videoId)) {
+        byId.set(parsed.videoId, parsed);
         songs.push(parsed);
       }
     }
@@ -457,14 +536,25 @@ export async function ytmGetHomeSongs(forceRefresh = false) {
 
   if (chartRes.status === "fulfilled" && Array.isArray(chartRes.value)) {
     for (const item of chartRes.value) {
-      if (item?.videoId && !seen.has(item.videoId)) {
-        seen.add(item.videoId);
-        songs.push(item);
+      if (!item?.videoId) continue;
+      if (item.duration) durationCache.set(item.videoId, item.duration);
+
+      const existing = byId.get(item.videoId);
+      if (existing) {
+        if (!existing.duration && item.duration) {
+          existing.duration = item.duration;
+        }
+      } else {
+        const copy = { ...item };
+        byId.set(copy.videoId, copy);
+        songs.push(copy);
       }
     }
   }
 
   const finalSongs = songs.slice(0, 22);
+  await enrichMissingDurations(finalSongs);
+
   if (finalSongs.length > 0) {
     catalogCache.set("home", { data: finalSongs, at: Date.now() });
   }
@@ -637,7 +727,10 @@ export async function ytmGetRelatedSongs(videoId, songHint = null) {
     const title = joinRuns(p?.title?.runs);
     if (!title) continue;
     const artist = joinRuns(p?.shortBylineText?.runs) || "Nghệ sĩ";
-    const duration = joinRuns(p?.lengthText?.runs) || "3:45";
+    const rawDur = (p?.lengthText?.simpleText || joinRuns(p?.lengthText?.runs) || "").trim();
+    const duration = DURATION_RE.test(rawDur) ? rawDur : durationCache.get(vid) || "";
+    if (DURATION_RE.test(rawDur)) durationCache.set(vid, rawDur);
+
     const thumbs = p?.thumbnail?.thumbnails || [];
     const rawThumb = thumbs.length > 0 ? thumbs[thumbs.length - 1]?.url : "";
 
@@ -712,7 +805,7 @@ export async function ytmGetLyricsDirect(trackName, artistName = "", videoId = "
           }
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const titleVariants = getTitleVariants(trackName, artistName);
@@ -766,7 +859,7 @@ export async function ytmGetLyricsDirect(trackName, artistName = "", videoId = "
         }
       }
       if (best?.syncedLyrics) break;
-    } catch (_) {}
+    } catch (_) { }
   }
 
   if (best) {
