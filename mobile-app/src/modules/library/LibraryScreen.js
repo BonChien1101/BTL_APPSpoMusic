@@ -144,8 +144,10 @@ export default function LibraryScreen() {
             {item.title}
           </Text>
           <Text style={styles.songArtist} numberOfLines={1}>
-            {item.artist} • {item.duration || "3:45"}
+            {item.artist}
+            {item.duration ? ` • ${item.duration}` : ""}
           </Text>
+
         </View>
         {isCurrent && isPlaying && (
           <Ionicons

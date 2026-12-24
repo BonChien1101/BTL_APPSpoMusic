@@ -4,6 +4,7 @@ import time
 import hashlib
 import hmac
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from typing import Optional,Dict,List
 from urllib.parse import unquote, urlencode
@@ -302,6 +303,67 @@ def lookup_song_meta(vid: str) -> dict:
     except (requests.RequestException, ValueError):
         pass
     return meta
+_DURATION_RE = re.compile(r"^\d{1,2}:\d{2}(:\d{2})?$")
+
+
+def _extract_ytm_duration(item: dict) -> str:
+    for col in item.get("fixedColumns") or []:
+        text_obj = (col.get("musicResponsiveListItemFixedColumnRenderer") or {}).get("text") or {}
+        candidate = (text_obj.get("simpleText") or _join_runs(text_obj.get("runs"))).strip()
+        if _DURATION_RE.match(candidate):
+            return candidate
+
+    for col in item.get("flexColumns") or []:
+        text_obj = (col.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}
+        raw = (text_obj.get("simpleText") or _join_runs(text_obj.get("runs"))).strip()
+        for seg in reversed([s.strip() for s in re.split(r"[•·]", raw) if s.strip()]):
+            if _DURATION_RE.match(seg):
+                return seg
+
+    lt = item.get("lengthText") or {}
+    candidate = (lt.get("simpleText") or _join_runs(lt.get("runs"))).strip()
+    if _DURATION_RE.match(candidate):
+        return candidate
+
+    return ""
+
+
+def _fetch_duration_via_next(video_id: str) -> str:
+    if not video_id or video_id.startswith(("zm_", "it_")):
+        return ""
+    try:
+        resp = requests.post(
+            "https://music.youtube.com/youtubei/v1/next?prettyPrint=false",
+            json={
+                "context": WEB_REMIX_CTX,
+                "videoId": video_id,
+                "playlistId": f"RDAMVM{video_id}",
+                "isAudioOnly": True,
+            },
+            headers=YTM_HEADERS,
+            timeout=5,
+        )
+        if resp.status_code != 200:
+            return ""
+        matched = ""
+        for p in collect_by_key(resp.json(), "playlistPanelVideoRenderer"):
+            if not isinstance(p, dict):
+                continue
+            pid = p.get("videoId") or ""
+            lt = p.get("lengthText") or {}
+            dur = (lt.get("simpleText") or _join_runs(lt.get("runs"))).strip()
+            if pid and _DURATION_RE.match(dur):
+                with _cache_lock:
+                    prev = _song_meta_cache.get(pid) or {}
+                    _song_meta_cache[pid] = {
+                        **prev,
+                        "durationSec": parse_duration_sec(dur),
+                    }
+                if pid == video_id:
+                    matched = dur
+        return matched
+    except (requests.RequestException, ValueError):
+        return ""
 
 #boc tach chuyen du lieu tho sang diinh dang chuan
 def _parse_ytm_responsive_item(item: dict) -> Optional[dict]:
@@ -338,11 +400,15 @@ def _parse_ytm_responsive_item(item: dict) -> Optional[dict]:
             artist_names.append(r["text"].strip())
 
     segments = [s.strip() for s in _join_runs(col1_runs).split(" • ") if s.strip()]
-    duration = "3:45"
-    for seg in reversed(segments):
-        if re.match(r"^\d{1,2}:\d{2}(:\d{2})?$", seg):
-            duration = seg
-            break
+    duration = _extract_ytm_duration(item)
+    dur_sec = parse_duration_sec(duration)
+    if dur_sec <= 0:
+        with _cache_lock:
+            cached = _song_meta_cache.get(vid) or {}
+            if cached.get("durationSec", 0) > 0:
+                dur_sec = cached["durationSec"]
+                duration = format_mmss(dur_sec)
+
 
     artist = ", ".join(artist_names)
     if not artist:
@@ -365,11 +431,14 @@ def _parse_ytm_responsive_item(item: dict) -> Optional[dict]:
         "thumbnail": _upgrade_yt_thumb(raw_thumb, vid),
     }
     with _cache_lock:
+        prev = _song_meta_cache.get(vid) or {}
         _song_meta_cache[vid] = {
+            **prev,
             "title": title,
             "artist": artist,
-            "durationSec": parse_duration_sec(duration),
+            "durationSec": dur_sec if dur_sec > 0 else prev.get("durationSec", 0),
         }
+
     return song
 #tu dong dong bo clientversion, visitordata va cau hinh client tu yt-dlp
 def sync_ytm_runtime_config(force: bool = False):
@@ -519,7 +588,7 @@ def ytm_search_songs(query: str, limit: int = 18) -> List[dict]:
     return songs
 #lay dsach bai hat thinh hanh
 def ytm_home_songs(limit: int = 20) -> List[dict]:
-    songs, seen = [], set()
+    songs, by_id = [], {}
     try:
         resp = requests.post(
             "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
@@ -530,22 +599,50 @@ def ytm_home_songs(limit: int = 20) -> List[dict]:
         if resp.status_code == 200:
             for r in collect_by_key(resp.json(), "musicResponsiveListItemRenderer"):
                 parsed = _parse_ytm_responsive_item(r)
-                if parsed and parsed["videoId"] not in seen:
-                    seen.add(parsed["videoId"])
+                if parsed and parsed["videoId"] not in by_id:
+                    by_id[parsed["videoId"]] = parsed
                     songs.append(parsed)
     except Exception:
         pass
 
-    if len(songs) < limit:
+    need_more = len(songs) < limit
+    has_missing = any(not s.get("duration") for s in songs[:limit])
+    if need_more or has_missing:
         try:
             for item in ytm_search_songs("nhạc trẻ việt nam hot", limit):
-                if item["videoId"] not in seen:
-                    seen.add(item["videoId"])
-                    songs.append(item)
+                vid = item.get("videoId")
+                if not vid:
+                    continue
+                existing = by_id.get(vid)
+                if existing:
+                    if not existing.get("duration") and item.get("duration"):
+                        existing["duration"] = item["duration"]
+                elif len(songs) < limit:
+                    copy_item = dict(item)
+                    by_id[vid] = copy_item
+                    songs.append(copy_item)
         except Exception:
             pass
 
-    return songs[:limit]
+    result = songs[:limit]
+    missing = [s for s in result if not s.get("duration")]
+    if missing:
+        def _fill(song: dict):
+            vid = song["videoId"]
+            with _cache_lock:
+                sec = (_song_meta_cache.get(vid) or {}).get("durationSec", 0)
+            if sec > 0:
+                song["duration"] = format_mmss(sec)
+                return
+            dur = _fetch_duration_via_next(vid)
+            if dur:
+                song["duration"] = dur
+
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            list(ex.map(_fill, missing))
+
+    return result
+
 #dsach bai hat goi y
 def ytm_related_songs(video_id: str, limit: int = 14) -> List[dict]:
     resp = requests.post(
@@ -570,7 +667,18 @@ def ytm_related_songs(video_id: str, limit: int = 14) -> List[dict]:
         if not title:
             continue
         artist = _join_runs((p.get("shortBylineText") or {}).get("runs")) or "Nghệ sĩ"
-        duration = _join_runs((p.get("lengthText") or {}).get("runs")) or "3:45"
+        lt = p.get("lengthText") or {}
+        raw_dur = (lt.get("simpleText") or _join_runs(lt.get("runs"))).strip()
+        if _DURATION_RE.match(raw_dur):
+            duration = raw_dur
+            with _cache_lock:
+                prev = _song_meta_cache.get(vid) or {}
+                _song_meta_cache[vid] = {**prev, "durationSec": parse_duration_sec(raw_dur)}
+        else:
+            with _cache_lock:
+                sec = (_song_meta_cache.get(vid) or {}).get("durationSec", 0)
+            duration = format_mmss(sec) if sec > 0 else ""
+
         thumbs = (p.get("thumbnail") or {}).get("thumbnails") or []
         raw_thumb = thumbs[-1].get("url", "") if thumbs else ""
 
@@ -708,7 +816,7 @@ def normalize_zing_song(item: dict, require_free: bool = True) -> Optional[dict]
         "videoId": vid,
         "title": title,
         "artist": artist,
-        "duration": format_mmss(dur_sec) if dur_sec > 0 else "3:45",
+        "duration": format_mmss(dur_sec) if dur_sec > 0 else "",
         "thumbnail": thumbnail,
     }
 #lay dsach bai hat bang xep hang

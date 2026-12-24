@@ -63,7 +63,7 @@ def _sanitize_song_list(songs: List[dict], max_len: int = 500) -> List[dict]:
                 "videoId": vid,
                 "title": s.get("title") or "Bài hát",
                 "artist": s.get("artist") or "Nghệ sĩ",
-                "duration": s.get("duration") or "3:45",
+                "duration": s.get("duration") or "",
                 "thumbnail": thumb,
             }
         )

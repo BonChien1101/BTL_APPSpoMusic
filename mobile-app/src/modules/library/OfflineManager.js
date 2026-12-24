@@ -144,9 +144,9 @@ export async function downloadSongToDevice(song, existingStreamUrl = null, onPro
   }
 
   const resolvedDuration =
-    song.duration && song.duration !== "0:00"
-      ? song.duration
-      : formatDurationSec(durationSec) || "3:45";
+    formatDurationSec(durationSec) ||
+    (song.duration && song.duration !== "0:00" ? song.duration : "");
+
   const remoteArt = song.remoteThumbnail || song.thumbnail || "";
 
   const fileInfo = await FileSystem.getInfoAsync(result.uri, { size: true });

@@ -279,8 +279,10 @@ export default function SearchScreen() {
                     {item.title}
                   </Text>
                   <Text style={styles.resultArtist} numberOfLines={1}>
-                    {item.artist} • {item.duration}
+                    {item.artist}
+                    {item.duration ? ` • ${item.duration}` : ""}
                   </Text>
+
                 </View>
 
                 {active && isPlaying && (

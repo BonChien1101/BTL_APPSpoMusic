@@ -477,8 +477,14 @@ export default function PlayerScreen({ navigation }) {
                     {currentSong.title}
                   </Text>
                   <Text style={styles.nowPlayingArtist} numberOfLines={1}>
-                    {currentSong.artist} • {currentSong.duration || "0:00"}
+                    {currentSong.artist}
+                    {durationMillis > 0
+                      ? ` • ${formatMillis(durationMillis)}`
+                      : currentSong.duration && currentSong.duration !== "0:00"
+                      ? ` • ${currentSong.duration}`
+                      : ""}
                   </Text>
+
                 </View>
                 <View style={styles.playingLiveBadge}>
                   <Ionicons name="volume-high" size={14} color="#000" />
@@ -525,8 +531,10 @@ export default function PlayerScreen({ navigation }) {
                         )}
                       </View>
                       <Text style={styles.queueArtist} numberOfLines={1}>
-                        {item.artist} • {item.duration || ""}
+                        {item.artist}
+                        {item.duration ? ` • ${item.duration}` : ""}
                       </Text>
+
                     </View>
 
                     {idx > 0 && (
@@ -583,8 +591,10 @@ export default function PlayerScreen({ navigation }) {
                         {item.title}
                       </Text>
                       <Text style={styles.queueArtist} numberOfLines={1}>
-                        {item.artist} • {item.duration}
+                        {item.artist}
+                        {item.duration ? ` • ${item.duration}` : ""}
                       </Text>
+
                     </View>
                     <TouchableOpacity
                       style={styles.insertNextBtn}
