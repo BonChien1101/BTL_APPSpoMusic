@@ -70,6 +70,27 @@ function formatDurationSec(sec) {
   return `${mins}:${rem < 10 ? "0" : ""}${rem}`;
 }
 
+function formatDownloadError(err) {
+  const raw = String(err?.message || err || "").trim();
+  if (!raw) return "Vui lòng kiểm tra lại kết nối mạng.";
+  if (raw.includes("Cannot create file") || raw.includes("-3000")) {
+    return "Thiết bị iOS không thể tạo file tải xuống (NSURLError -3000). Vui lòng thử lại hoặc kiểm tra dung lượng trống.";
+  }
+  const clean = raw.replace(/\s*UserInfo=\{[\s\S]*$/i, "").trim();
+  return clean.length > 220 ? `${clean.slice(0, 220)}...` : clean;
+}
+
+function getBaseDownloadOptions(headers = {}) {
+  const options = {};
+  if (Platform.OS === "ios" && FileSystem.FileSystemSessionType?.FOREGROUND !== undefined) {
+    options.sessionType = FileSystem.FileSystemSessionType.FOREGROUND;
+  }
+  if (Object.keys(headers).length > 0) {
+    options.headers = headers;
+  }
+  return options;
+}
+
 export async function downloadSongToDevice(song, existingStreamUrl = null, onProgress = null) {
   if (!song?.videoId) throw new Error("Thông tin bài hát không hợp lệ");
 
@@ -109,7 +130,7 @@ export async function downloadSongToDevice(song, existingStreamUrl = null, onPro
   }
 
   const dir = await ensureOfflineDir();
-  const safeId = song.videoId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const safeId = song.videoId.replace(/[^a-zA-Z0-9_-]/g, "") || `track_${Date.now()}`;
 
   const resolveDownloadMeta = async (candidateUrl) => {
     if (
@@ -146,11 +167,10 @@ export async function downloadSongToDevice(song, existingStreamUrl = null, onPro
       throw new Error("Nguồn phát hiện tại không hỗ trợ tải trực tiếp thành file Offline.");
     }
 
+    await ensureOfflineDir();
     const audioUri = `${dir}${safeId}.${meta.ext}`;
     for (const oldExt of ["m4a", "mp3", "webm"]) {
-      if (oldExt !== meta.ext) {
-        await FileSystem.deleteAsync(`${dir}${safeId}.${oldExt}`, { idempotent: true }).catch(() => { });
-      }
+      await FileSystem.deleteAsync(`${dir}${safeId}.${oldExt}`, { idempotent: true }).catch(() => { });
     }
 
     const headers = {};
@@ -161,20 +181,52 @@ export async function downloadSongToDevice(song, existingStreamUrl = null, onPro
       headers.Range = `bytes=0-${meta.contentLength - 1}`;
     }
 
-    const downloadOptions = Object.keys(headers).length > 0 ? { headers } : {};
-    const resumable = FileSystem.createDownloadResumable(
-      targetUrl,
-      audioUri,
-      downloadOptions,
-      (evt) => {
-        if (onProgress && evt.totalBytesExpectedToWrite > 0) {
-          const pct = Math.round((evt.totalBytesWritten / evt.totalBytesExpectedToWrite) * 100);
-          onProgress(Math.min(100, Math.max(0, pct)));
+    const downloadOptions = getBaseDownloadOptions(headers);
+    let dlRes;
+    try {
+      const resumable = FileSystem.createDownloadResumable(
+        targetUrl,
+        audioUri,
+        downloadOptions,
+        (evt) => {
+          if (onProgress && evt.totalBytesExpectedToWrite > 0) {
+            const pct = Math.round((evt.totalBytesWritten / evt.totalBytesExpectedToWrite) * 100);
+            onProgress(Math.min(100, Math.max(0, pct)));
+          }
         }
+      );
+      dlRes = await resumable.downloadAsync();
+    } catch (resumableErr) {
+      const errMsg = String(resumableErr?.message || "");
+      const canStageInCache =
+        Boolean(FileSystem.cacheDirectory) &&
+        (errMsg.includes("Cannot create file") || errMsg.includes("-3000"));
+      if (!canStageInCache) {
+        throw resumableErr;
       }
-    );
 
-    const dlRes = await resumable.downloadAsync();
+      const tempUri = `${FileSystem.cacheDirectory}spomusic_${safeId}_${Date.now()}.${meta.ext}`;
+      await FileSystem.deleteAsync(tempUri, { idempotent: true }).catch(() => { });
+      const staged = await FileSystem.downloadAsync(targetUrl, tempUri, downloadOptions);
+      if (!staged?.uri) {
+        throw resumableErr;
+      }
+      if (typeof staged.status === "number" && staged.status >= 400) {
+        await FileSystem.deleteAsync(staged.uri, { idempotent: true }).catch(() => { });
+        const httpErr = new Error(`Máy chủ âm thanh từ chối tải xuống (HTTP ${staged.status})`);
+        httpErr.status = staged.status;
+        throw httpErr;
+      }
+      await FileSystem.deleteAsync(audioUri, { idempotent: true }).catch(() => { });
+      try {
+        await FileSystem.moveAsync({ from: staged.uri, to: audioUri });
+      } catch (_) {
+        await FileSystem.copyAsync({ from: staged.uri, to: audioUri });
+        await FileSystem.deleteAsync(staged.uri, { idempotent: true }).catch(() => { });
+      }
+      dlRes = { ...staged, uri: audioUri };
+    }
+
     if (!dlRes?.uri) {
       throw new Error("Không tải được file âm thanh");
     }
@@ -192,8 +244,12 @@ export async function downloadSongToDevice(song, existingStreamUrl = null, onPro
   try {
     result = await runDownload(meta, true);
   } catch (firstErr) {
-    meta = await resolveDownloadMeta(null);
-    result = await runDownload(meta, false);
+    try {
+      meta = await resolveDownloadMeta(null);
+      result = await runDownload(meta, false);
+    } catch (retryErr) {
+      throw new Error(formatDownloadError(retryErr));
+    }
   }
 
   const durationSec = meta.durationSec;
@@ -202,7 +258,11 @@ export async function downloadSongToDevice(song, existingStreamUrl = null, onPro
   let localThumb = song.thumbnail || "";
   if (song.thumbnail && song.thumbnail.startsWith("http")) {
     try {
-      const dl = await FileSystem.downloadAsync(song.thumbnail, thumbUri);
+      const dl = await FileSystem.downloadAsync(
+        song.thumbnail,
+        thumbUri,
+        getBaseDownloadOptions()
+      );
       if (dl?.uri) localThumb = dl.uri;
     } catch (_) { }
   }
