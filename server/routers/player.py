@@ -263,7 +263,7 @@ def proxy_audio_stream(
         target_url = stream_info.get("downloadUrl") or stream_info["streamUrl"]
         total_len = int(stream_info.get("contentLength") or 0)
         up_headers = {
-            "User-Agent": (
+            "User-Agent": stream_info.get("userAgent") or (
                 "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
                 "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
             )
@@ -296,9 +296,10 @@ def proxy_audio_stream(
         raise HTTPException(status_code=502, detail=f"Không thể kết nối luồng âm thanh (HTTP {status})")
 
     ext = info.get("ext") or "m4a"
-    media_type = upstream.headers.get("Content-Type") or ("audio/mpeg" if ext == "mp3" else "audio/mp4")
+    fallback_mime = "audio/mpeg" if ext == "mp3" else ("audio/webm" if ext == "webm" else "audio/mp4")
+    media_type = upstream.headers.get("Content-Type") or fallback_mime
     if "octet-stream" in media_type:
-        media_type = "audio/mpeg" if ext == "mp3" else "audio/mp4"
+        media_type = fallback_mime
 
     resp_headers = {
         "Accept-Ranges": "bytes",

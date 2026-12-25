@@ -198,6 +198,7 @@ export async function getStreamInfo(videoId, songHint = null) {
       ytId = resolved;
     }
     return {
+      resolvedVideoId: ytId,
       streamUrl: `yt://${ytId}`,
       hlsUrl: "",
       downloadUrl: `${activeBaseUrl}/audio/${encodeURIComponent(ytId)}?download=1`,
@@ -207,23 +208,39 @@ export async function getStreamInfo(videoId, songHint = null) {
     };
   }
 
+  let directErr = null;
   try {
     return await ytmGetStreamDirect(videoId, songHint);
-  } catch (_) {}
-
-  const data = await fetchJson(`/stream/${encodeURIComponent(videoId)}`, 30000);
-  if (!data?.streamUrl) {
-    throw new Error("Không lấy được đường dẫn phát nhạc");
+  } catch (err) {
+    directErr = err;
   }
 
-  return {
-    streamUrl: data.streamUrl,
-    hlsUrl: data.hlsUrl || "",
-    downloadUrl: data.downloadUrl || data.streamUrl,
-    durationSeconds: Number(data.durationSeconds) || 0,
-    contentLength: Number(data.contentLength) || 0,
-    ext: data.ext || "m4a",
-  };
+  try {
+    const data = await fetchJson(`/stream/${encodeURIComponent(videoId)}`, 30000);
+    if (!data?.streamUrl) {
+      throw new Error("Không lấy được đường dẫn phát nhạc");
+    }
+
+    return {
+      streamUrl: data.streamUrl,
+      hlsUrl: data.hlsUrl || "",
+      downloadUrl: data.downloadUrl || data.streamUrl,
+      userAgent: data.userAgent || "",
+      durationSeconds: Number(data.durationSeconds) || 0,
+      contentLength: Number(data.contentLength) || 0,
+      ext: data.ext || "m4a",
+    };
+  } catch (serverErr) {
+    if (directErr) {
+      const combined = new Error(
+        `${serverErr.message || "Không lấy được đường dẫn phát nhạc"} (Trực tiếp: ${directErr.message || "lỗi kết nối"})`
+      );
+      combined.status = serverErr.status;
+      combined.cause = directErr;
+      throw combined;
+    }
+    throw serverErr;
+  }
 }
 export async function getStreamUrl(videoId, songHint = null) {
   const info = await getStreamInfo(videoId, songHint);
