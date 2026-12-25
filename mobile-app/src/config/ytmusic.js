@@ -599,71 +599,95 @@ export async function ytmResolveYoutubeId(videoId, songHint = null) {
   return "";
 }
 
+function mergePlayerClients(clients) {
+  const merged = [];
+  const seen = new Set();
+  for (const entry of [...(Array.isArray(clients) ? clients : []), ...DEFAULT_PLAYER_CLIENTS]) {
+    const key = `${entry?.client?.clientName || ""}|${entry?.client?.clientVersion || ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(entry);
+  }
+  return merged;
+}
+
 async function tryPlayerClientsOnce(ytId, clients, visitorData) {
+  const mergedClients = mergePlayerClients(clients);
+  const visitorAttempts = visitorData ? [visitorData, ""] : [""];
   let lastReason = "";
 
-  for (const entry of clients) {
-    try {
-      const clientPayload = {
-        ...entry.client,
-        hl: "vi",
-        gl: "VN",
-      };
-      if (visitorData) {
-        clientPayload.visitorData = visitorData;
+  for (const curVisitor of visitorAttempts) {
+    for (const entry of mergedClients) {
+      try {
+        const clientPayload = {
+          ...entry.client,
+          hl: "vi",
+          gl: "VN",
+        };
+        if (curVisitor) {
+          clientPayload.visitorData = curVisitor;
+        }
+
+        const headers = {
+          "User-Agent": entry.userAgent,
+          "X-YouTube-Client-Name": String(entry.clientId),
+          "X-YouTube-Client-Version": entry.client.clientVersion,
+        };
+        if (curVisitor) {
+          headers["X-Goog-Visitor-Id"] = curVisitor;
+        }
+
+        const data = await postJsonWithTimeout(
+          "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+          {
+            videoId: ytId,
+            context: { client: clientPayload },
+            contentCheckOk: true,
+            racyCheckOk: true,
+          },
+          headers,
+          9500
+        );
+
+        if (data?.playabilityStatus?.status !== "OK") {
+          lastReason =
+            data?.playabilityStatus?.reason ||
+            data?.playabilityStatus?.status ||
+            "Luồng không khả dụng";
+          continue;
+        }
+
+        const adaptive = data?.streamingData?.adaptiveFormats || [];
+        const m4aFormats = adaptive
+          .filter((f) => typeof f?.mimeType === "string" && f.mimeType.includes("audio/mp4") && f.url)
+          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+        const audioFormats = adaptive
+          .filter((f) => typeof f?.mimeType === "string" && f.mimeType.startsWith("audio/") && f.url)
+          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+        const chosen = m4aFormats[0] || audioFormats[0] || null;
+        const hlsManifestUrl =
+          typeof data?.streamingData?.hlsManifestUrl === "string"
+            ? data.streamingData.hlsManifestUrl
+            : "";
+
+        const streamUrl = chosen?.url || hlsManifestUrl;
+        if (!streamUrl) continue;
+
+        const mime = (chosen?.mimeType || "").toLowerCase();
+        return {
+          streamUrl,
+          hlsUrl: hlsManifestUrl,
+          downloadUrl: chosen?.url || streamUrl,
+          userAgent: entry.userAgent || "",
+          durationSeconds: Number(data?.videoDetails?.lengthSeconds) || 0,
+          contentLength: Number(chosen?.contentLength) || 0,
+          ext: mime.includes("webm") ? "webm" : "m4a",
+        };
+      } catch (err) {
+        lastReason = err?.message || "Lỗi kết nối";
       }
-
-      const headers = {
-        "User-Agent": entry.userAgent,
-        "X-YouTube-Client-Name": String(entry.clientId),
-        "X-YouTube-Client-Version": entry.client.clientVersion,
-      };
-      if (visitorData) {
-        headers["X-Goog-Visitor-Id"] = visitorData;
-      }
-
-      const data = await postJsonWithTimeout(
-        "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-        {
-          videoId: ytId,
-          context: { client: clientPayload },
-          contentCheckOk: true,
-          racyCheckOk: true,
-        },
-        headers,
-        9500
-      );
-
-      if (data?.playabilityStatus?.status !== "OK") {
-        lastReason = data?.playabilityStatus?.reason || "Luồng không khả dụng";
-        continue;
-      }
-
-      const adaptive = data?.streamingData?.adaptiveFormats || [];
-      const m4aFormats = adaptive
-        .filter((f) => typeof f?.mimeType === "string" && f.mimeType.includes("audio/mp4") && f.url)
-        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-
-      const chosenM4a =
-        m4aFormats[0] || adaptive.find((f) => f?.mimeType?.startsWith("audio/") && f.url);
-      const hlsManifestUrl =
-        typeof data?.streamingData?.hlsManifestUrl === "string"
-          ? data.streamingData.hlsManifestUrl
-          : "";
-
-      const streamUrl = chosenM4a?.url || hlsManifestUrl;
-      if (!streamUrl) continue;
-
-      return {
-        streamUrl,
-        hlsUrl: hlsManifestUrl,
-        downloadUrl: chosenM4a?.url || streamUrl,
-        durationSeconds: Number(data?.videoDetails?.lengthSeconds) || 0,
-        contentLength: Number(chosenM4a?.contentLength) || 0,
-        ext: "m4a",
-      };
-    } catch (err) {
-      lastReason = err?.message || "Lỗi kết nối";
     }
   }
 

@@ -64,6 +64,9 @@ _player_clients = [
         },
     },
 ]
+_DEFAULT_PLAYER_CLIENTS = [
+    {**entry, "client": dict(entry["client"])} for entry in _player_clients
+]
 #luu trang thai dong bo, ss voi Client_syns_TTL
 _client_sync_state = {"ts": 0.0, "visitorData": ""}
 
@@ -499,7 +502,7 @@ def sync_ytm_runtime_config(force: bool = False):
                 order = {"ios_producer": 0, "visionos": 1}
                 parsed.sort(key=lambda x: order.get(x["key"], 9))
                 with _cache_lock:
-                    _player_clients[:] = parsed[:2]
+                    _player_clients[:] = parsed[:4]
     except Exception:
         pass
 #tim kiem bai hat ttren web
@@ -696,66 +699,98 @@ def ytm_related_songs(video_id: str, limit: int = 14) -> List[dict]:
             break
     return related
 
+def _merge_player_clients(clients: List[dict]) -> List[dict]:
+    merged = []
+    seen = set()
+    for entry in list(clients) + list(_DEFAULT_PLAYER_CLIENTS):
+        client_obj = entry.get("client") or {}
+        sig = (client_obj.get("clientName"), client_obj.get("clientVersion"))
+        if sig in seen:
+            continue
+        seen.add(sig)
+        merged.append(entry)
+    return merged
+
 def _try_extract_with_clients(video_id: str) -> Optional[dict]:
     with _cache_lock:
-        clients = list(_player_clients)
+        clients = _merge_player_clients(_player_clients)
         vis = _client_sync_state.get("visitorData") or ""
 
-    for entry in clients:
-        try:
-            client_payload = {**entry["client"], "hl": "vi", "gl": "VN"}
-            headers = {
-                "User-Agent": entry["userAgent"],
-                "Content-Type": "application/json",
-                "X-YouTube-Client-Name": str(entry["clientId"]),
-                "X-YouTube-Client-Version": entry["client"]["clientVersion"],
-            }
-            if vis:
-                client_payload["visitorData"] = vis
-                headers["X-Goog-Visitor-Id"] = vis
+    visitor_attempts = [vis, ""] if vis else [""]
+    reasons = []
 
-            resp = requests.post(
-                "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-                json={
-                    "videoId": video_id,
-                    "context": {"client": client_payload},
-                    "contentCheckOk": True,
-                    "racyCheckOk": True,
-                },
-                headers=headers,
-                timeout=4,
-            )
-            if resp.status_code != 200:
-                continue
-            data = resp.json()
-            status = (data.get("playabilityStatus") or {}).get("status")
-            if status == "LOGIN_REQUIRED":
-                return None
-            if status != "OK":
-                continue
-            sd = data.get("streamingData") or {}
-            formats = sd.get("adaptiveFormats") or []
-            m4a_list = sorted(
-                [f for f in formats if "audio/mp4" in (f.get("mimeType") or "") and f.get("url")],
-                key=lambda x: int(x.get("bitrate") or 0),
-                reverse=True,
-            )
-            chosen = m4a_list[0] if m4a_list else None
-            hls_master = sd.get("hlsManifestUrl") or ""
-            stream_url = (chosen.get("url") if chosen else "") or hls_master
-            if not stream_url:
+    for cur_vis in visitor_attempts:
+        for entry in clients:
+            cname = (entry.get("client") or {}).get("clientName") or entry.get("key") or "unknown"
+            try:
+                client_payload = {**entry["client"], "hl": "vi", "gl": "VN"}
+                headers = {
+                    "User-Agent": entry["userAgent"],
+                    "Content-Type": "application/json",
+                    "X-YouTube-Client-Name": str(entry["clientId"]),
+                    "X-YouTube-Client-Version": entry["client"]["clientVersion"],
+                }
+                if cur_vis:
+                    client_payload["visitorData"] = cur_vis
+                    headers["X-Goog-Visitor-Id"] = cur_vis
+
+                resp = requests.post(
+                    "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+                    json={
+                        "videoId": video_id,
+                        "context": {"client": client_payload},
+                        "contentCheckOk": True,
+                        "racyCheckOk": True,
+                    },
+                    headers=headers,
+                    timeout=7,
+                )
+                if resp.status_code != 200:
+                    reasons.append(f"{cname}:http_{resp.status_code}")
+                    continue
+                data = resp.json()
+                status_obj = data.get("playabilityStatus") or {}
+                status = status_obj.get("status")
+                if status != "OK":
+                    short_reason = (status_obj.get("reason") or status or "NOT_OK").strip()[:60]
+                    reasons.append(f"{cname}:{status}({short_reason})")
+                    continue
+                sd = data.get("streamingData") or {}
+                formats = sd.get("adaptiveFormats") or []
+                m4a_list = sorted(
+                    [f for f in formats if "audio/mp4" in (f.get("mimeType") or "") and f.get("url")],
+                    key=lambda x: int(x.get("bitrate") or 0),
+                    reverse=True,
+                )
+                audio_list = sorted(
+                    [f for f in formats if (f.get("mimeType") or "").startswith("audio/") and f.get("url")],
+                    key=lambda x: int(x.get("bitrate") or 0),
+                    reverse=True,
+                )
+                chosen = m4a_list[0] if m4a_list else (audio_list[0] if audio_list else None)
+                hls_master = sd.get("hlsManifestUrl") or ""
+                stream_url = (chosen.get("url") if chosen else "") or hls_master
+                if not stream_url:
+                    reasons.append(f"{cname}:no_url")
+                    continue
+
+                mime = (chosen.get("mimeType") or "") if chosen else ""
+                ext = "webm" if "webm" in mime.lower() else "m4a"
+                return {
+                    "streamUrl": stream_url,
+                    "hlsUrl": hls_master,
+                    "downloadUrl": chosen["url"] if chosen else stream_url,
+                    "userAgent": entry["userAgent"],
+                    "durationSeconds": int((data.get("videoDetails") or {}).get("lengthSeconds") or 0),
+                    "contentLength": int(chosen.get("contentLength") or 0) if chosen else 0,
+                    "ext": ext,
+                }
+            except Exception as exc:
+                reasons.append(f"{cname}:err({exc})")
                 continue
 
-            return {
-                "streamUrl": stream_url,
-                "hlsUrl": hls_master,
-                "downloadUrl": chosen["url"] if chosen else stream_url,
-                "durationSeconds": int((data.get("videoDetails") or {}).get("lengthSeconds") or 0),
-                "contentLength": int(chosen.get("contentLength") or 0) if chosen else 0,
-                "ext": "m4a",
-            }
-        except Exception:
-            continue
+    if reasons:
+        print(f"[ytm_extract_stream] {video_id} failed: {' | '.join(reasons[:6])}")
     return None
 def ytm_extract_stream(video_id: str) -> Optional[dict]:
     sync_ytm_runtime_config(False)
