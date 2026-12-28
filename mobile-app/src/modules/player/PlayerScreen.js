@@ -70,9 +70,12 @@ export default function PlayerScreen({ navigation }) {
     durationMillis,
     isShuffle,
     repeatMode,
+    infiniteRadio,
     playbackRate,
     vinylMode,
     setVinylMode,
+    setInfiniteRadio,
+    registerRelatedSongs,
     playerError,
     sleepRemainingSec,
     sleepEndOfTrack,
@@ -148,7 +151,11 @@ export default function PlayerScreen({ navigation }) {
 
     getRelatedSongs(currentSong.videoId, currentSong)
       .then((items) => {
-        if (!cancelled) setRelatedSongs(Array.isArray(items) ? items : []);
+        if (!cancelled) {
+          const list = Array.isArray(items) ? items : [];
+          setRelatedSongs(list);
+          registerRelatedSongs?.(currentSong.videoId, list);
+        }
       })
       .catch(() => {
         if (!cancelled) setRelatedSongs([]);
@@ -160,7 +167,7 @@ export default function PlayerScreen({ navigation }) {
     return () => {
       cancelled = true;
     };
-  }, [currentSong?.videoId]);
+  }, [currentSong?.videoId, registerRelatedSongs]);
 
   const rotateDeg = spinAnim.interpolate({
     inputRange: [0, 1],
@@ -297,7 +304,9 @@ export default function PlayerScreen({ navigation }) {
     return relatedSongs.filter((s) => s?.videoId && !known.has(s.videoId));
   }, [relatedSongs, queue, currentSong?.videoId]);
 
-  const nextPreviewSong = upcomingItems[0]?.song || filteredRelated[0] || null;
+  const nextPreviewSong =
+    upcomingItems[0]?.song ||
+    (repeatMode === "all" || !infiniteRadio ? queue[0] || null : filteredRelated[0] || null);
 
   if (!currentSong) {
     return (
@@ -568,6 +577,19 @@ export default function PlayerScreen({ navigation }) {
 
               <View style={[styles.queueSectionHeader, { marginTop: 14 }]}>
                 <Text style={styles.queueSectionLabelInline}>TỰ ĐỘNG PHÁT TIẾP (RADIO)</Text>
+                {repeatMode === "all" ? (
+                  <TouchableOpacity onPress={toggleRepeatMode}>
+                    <Text style={styles.clearQueueText}>Đang lặp DS • Tắt</Text>
+                  </TouchableOpacity>
+                ) : isShuffle ? (
+                  <TouchableOpacity onPress={toggleShuffle}>
+                    <Text style={styles.clearQueueText}>Đang trộn bài • Tắt</Text>
+                  </TouchableOpacity>
+                ) : !infiniteRadio ? (
+                  <TouchableOpacity onPress={() => setInfiniteRadio(true)}>
+                    <Text style={styles.clearQueueText}>Đang tắt • Bật Radio</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
 
               {loadingRelated ? (

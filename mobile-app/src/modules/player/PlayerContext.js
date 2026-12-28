@@ -11,7 +11,13 @@ import Constants from "expo-constants";
 import * as FileSystem from "expo-file-system/legacy";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createAudioPlaylist, setAudioModeAsync } from "expo-audio";
-import { getStreamInfo, getRelatedSongs, resolveWebYoutubeId } from "../../config/api";
+import {
+  getStreamInfo,
+  getRelatedSongs,
+  getHomeSongs,
+  searchSongs,
+  resolveWebYoutubeId,
+} from "../../config/api";
 import { getOfflineSongUri } from "../library/OfflineManager";
 
 const SETTINGS_KEY = "@spomusic:player_settings";
@@ -526,9 +532,16 @@ export function PlayerProvider({ children }) {
     prefetchedForId: "",
   });
   const streamCacheRef = useRef(new Map());
+  const relatedBySeedRef = useRef({ seedId: "", items: [] });
+  const expandingRadioRef = useRef(false);
   const onTrackEndedRef = useRef(null);
   const playNextRef = useRef(null);
   const playPrevRef = useRef(null);
+
+  const registerRelatedSongs = useCallback((seedId, items) => {
+    if (!seedId || !Array.isArray(items)) return;
+    relatedBySeedRef.current = { seedId, items };
+  }, []);
 
   const commitQueue = useCallback((nextQueue, nextIndex) => {
     queueRef.current = nextQueue;
@@ -881,7 +894,19 @@ export function PlayerProvider({ children }) {
       ) {
         rt.prefetchedForId = activeSong?.videoId || "";
         if (activeQueue.length > 1) {
-          const nextItem = activeQueue[(activeIdx + 1) % activeQueue.length];
+          let nextItem = null;
+          if (activeIdx + 1 < activeQueue.length) {
+            nextItem = activeQueue[activeIdx + 1];
+          } else if (liveRef.current.repeatMode !== "all" && liveRef.current.infiniteRadio) {
+            const known = new Set(activeQueue.map((s) => s.videoId));
+            const cachedRel =
+              relatedBySeedRef.current.seedId === activeSong?.videoId
+                ? relatedBySeedRef.current.items
+                : [];
+            nextItem = cachedRel.find((s) => s?.videoId && !known.has(s.videoId)) || null;
+          } else {
+            nextItem = activeQueue[0];
+          }
           if (nextItem?.videoId && !streamCacheRef.current.has(nextItem.videoId)) {
             getStreamInfo(nextItem.videoId, nextItem)
               .then((info) =>
@@ -1250,6 +1275,86 @@ export function PlayerProvider({ children }) {
     [commitQueue, playSong, showPlayerToast]
   );
 
+  const fetchRadioExpansion = useCallback(async (activeQueue, seed) => {
+    const known = new Set(activeQueue.map((s) => s?.videoId).filter(Boolean));
+    const filterFresh = (list) => {
+      if (!Array.isArray(list)) return [];
+      const seen = new Set();
+      const out = [];
+      for (const s of list) {
+        if (!s?.videoId || known.has(s.videoId) || seen.has(s.videoId)) continue;
+        seen.add(s.videoId);
+        out.push(s);
+      }
+      return out;
+    };
+
+    let primaryRelated = [];
+    if (
+      relatedBySeedRef.current.seedId === seed.videoId &&
+      Array.isArray(relatedBySeedRef.current.items) &&
+      relatedBySeedRef.current.items.length > 0
+    ) {
+      primaryRelated = relatedBySeedRef.current.items;
+      const freshFromCache = filterFresh(primaryRelated);
+      if (freshFromCache.length > 0) return freshFromCache;
+    }
+
+    if (primaryRelated.length === 0) {
+      try {
+        primaryRelated = await getRelatedSongs(seed.videoId, seed);
+        if (primaryRelated.length > 0) {
+          relatedBySeedRef.current = { seedId: seed.videoId, items: primaryRelated };
+        }
+        const freshPrimary = filterFresh(primaryRelated);
+        if (freshPrimary.length > 0) return freshPrimary;
+      } catch (_) {}
+    }
+
+    const fallbackSeeds = [];
+    if (primaryRelated[0]?.videoId) fallbackSeeds.push(primaryRelated[0]);
+    if (activeQueue.length > 2) {
+      fallbackSeeds.push(activeQueue[Math.floor(activeQueue.length / 2)]);
+    }
+    if (activeQueue[0]?.videoId && activeQueue[0].videoId !== seed.videoId) {
+      fallbackSeeds.push(activeQueue[0]);
+    }
+
+    for (const altSeed of fallbackSeeds) {
+      if (!altSeed?.videoId || altSeed.videoId === seed.videoId) continue;
+      try {
+        const altList = await getRelatedSongs(altSeed.videoId, altSeed);
+        const freshAlt = filterFresh(altList);
+        if (freshAlt.length > 0) return freshAlt;
+      } catch (_) {}
+    }
+
+    const mainArtist = (seed.artist || "").split(/[,&]/)[0].trim();
+    if (mainArtist && mainArtist.toLowerCase() !== "nghệ sĩ") {
+      try {
+        const artistList = await searchSongs(mainArtist);
+        const freshArtist = filterFresh(artistList);
+        if (freshArtist.length > 0) return freshArtist;
+      } catch (_) {}
+    }
+
+    try {
+      const homeList = await getHomeSongs(false);
+      const freshHome = filterFresh(homeList);
+      if (freshHome.length > 0) return freshHome;
+    } catch (_) {}
+
+    for (const q of ["nhạc trẻ việt nam mới", "vpop remix hot", "top pop hits"]) {
+      try {
+        const extraList = await searchSongs(q);
+        const freshExtra = filterFresh(extraList);
+        if (freshExtra.length > 0) return freshExtra;
+      } catch (_) {}
+    }
+
+    return [];
+  }, []);
+
   const playNext = useCallback(async () => {
     const { isShuffle: shuf, repeatMode: rep, infiniteRadio: radio } = liveRef.current;
     let activeQueue = queueRef.current;
@@ -1264,7 +1369,9 @@ export function PlayerProvider({ children }) {
 
     if (curr && activeQueue[currIdx]?.videoId !== curr.videoId) {
       const found = activeQueue.findIndex((s) => s.videoId === curr.videoId);
-      if (found !== -1) currIdx = found;
+      currIdx = found !== -1 ? found : activeQueue.length - 1;
+    } else if (currIdx < 0) {
+      currIdx = activeQueue.length - 1;
     }
 
     const immediateIdx = currIdx + 1;
@@ -1293,25 +1400,40 @@ export function PlayerProvider({ children }) {
 
     const seed = curr || activeQueue[activeQueue.length - 1];
     if (rep !== "all" && radio && seed?.videoId) {
+      if (expandingRadioRef.current) return;
+      const startReqId = runtimeRef.current.requestId;
+      expandingRadioRef.current = true;
       try {
         setIsLoading(true);
-        const related = await getRelatedSongs(seed.videoId, seed);
-        const known = new Set(activeQueue.map((s) => s.videoId));
-        const fresh = related.filter((s) => s?.videoId && !known.has(s.videoId));
+        const fresh = await fetchRadioExpansion(activeQueue, seed);
+        if (runtimeRef.current.requestId !== startReqId) return;
         if (fresh.length > 0) {
           const expanded = [...activeQueue, ...fresh];
+          showPlayerToast(`Radio: ${fresh[0].title}`);
           await loadAndPlay(expanded[activeQueue.length], expanded, activeQueue.length);
           return;
         }
+        showPlayerToast("Chưa tìm được bài Radio mới — phát lại từ đầu");
       } catch (_) {
-        setIsLoading(false);
+        if (runtimeRef.current.requestId === startReqId) {
+          setIsLoading(false);
+          showPlayerToast("Lỗi tải Radio — phát lại từ đầu");
+        }
+      } finally {
+        expandingRadioRef.current = false;
       }
+      if (runtimeRef.current.requestId !== startReqId) return;
+      setIsLoading(false);
+    } else if (rep === "all") {
+      showPlayerToast("Đang bật Lặp danh sách — tắt Lặp để qua Radio");
+    } else if (!radio) {
+      showPlayerToast("Đang tắt Radio tự động trong Cài đặt");
     }
 
     if (activeQueue[0]) {
       await loadAndPlay(activeQueue[0], activeQueue, 0);
     }
-  }, [loadAndPlay]);
+  }, [fetchRadioExpansion, loadAndPlay, showPlayerToast]);
 
   const playPrev = useCallback(
     async (forceTrackChange = false) => {
@@ -1570,6 +1692,7 @@ export function PlayerProvider({ children }) {
         clearUpcomingQueue,
         toggleRepeatMode,
         toggleShuffle,
+        registerRelatedSongs,
         setBackgroundPlay,
         setAutoPlayNext,
         setInfiniteRadio,
