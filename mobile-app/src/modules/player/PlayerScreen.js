@@ -306,7 +306,7 @@ export default function PlayerScreen({ navigation }) {
 
   const nextPreviewSong =
     upcomingItems[0]?.song ||
-    (repeatMode === "all" || !infiniteRadio ? queue[0] || null : filteredRelated[0] || null);
+    (!infiniteRadio ? queue[0] || null : filteredRelated[0] || null);
 
   if (!currentSong) {
     return (
@@ -340,7 +340,7 @@ export default function PlayerScreen({ navigation }) {
       await Share.share({
         message: `Đang nghe "${currentSong.title}" - ${currentSong.artist} trên SpoMusic!`,
       });
-    } catch (_) {}
+    } catch (_) { }
   };
 
   const handleDownloadOffline = async () => {
@@ -490,8 +490,8 @@ export default function PlayerScreen({ navigation }) {
                     {durationMillis > 0
                       ? ` • ${formatMillis(durationMillis)}`
                       : currentSong.duration && currentSong.duration !== "0:00"
-                      ? ` • ${currentSong.duration}`
-                      : ""}
+                        ? ` • ${currentSong.duration}`
+                        : ""}
                   </Text>
 
                 </View>
@@ -577,11 +577,7 @@ export default function PlayerScreen({ navigation }) {
 
               <View style={[styles.queueSectionHeader, { marginTop: 14 }]}>
                 <Text style={styles.queueSectionLabelInline}>TỰ ĐỘNG PHÁT TIẾP (RADIO)</Text>
-                {repeatMode === "all" ? (
-                  <TouchableOpacity onPress={toggleRepeatMode}>
-                    <Text style={styles.clearQueueText}>Đang lặp DS • Tắt</Text>
-                  </TouchableOpacity>
-                ) : isShuffle ? (
+                {isShuffle ? (
                   <TouchableOpacity onPress={toggleShuffle}>
                     <Text style={styles.clearQueueText}>Đang trộn bài • Tắt</Text>
                   </TouchableOpacity>
@@ -686,10 +682,6 @@ export default function PlayerScreen({ navigation }) {
                 )}
               </TouchableOpacity>
             </Animated.View>
-
-            <Text style={styles.swipeGuideText}>
-              ← Lướt trái: Bài tiếp theo • Lướt phải: Bài trước →
-            </Text>
 
             {nextPreviewSong ? (
               <TouchableOpacity
@@ -818,7 +810,8 @@ export default function PlayerScreen({ navigation }) {
               size={24}
               color={repeatMode !== "off" ? COLORS.primary : COLORS.textSecondary}
             />
-            {repeatMode === "one" && <Text style={styles.repeatOneBadge}>1</Text>}
+            {repeatMode === "once" && <Text style={styles.repeatOneBadge}>1</Text>}
+            {repeatMode === "one" && <Text style={styles.repeatInfBadge}>∞</Text>}
           </View>
         </TouchableOpacity>
       </View>
@@ -868,8 +861,8 @@ export default function PlayerScreen({ navigation }) {
             {sleepEndOfTrack
               ? "Hết bài"
               : sleepRemainingSec > 0
-              ? formatSleepSec(sleepRemainingSec)
-              : "Hẹn giờ"}
+                ? formatSleepSec(sleepRemainingSec)
+                : "Hẹn giờ"}
           </Text>
         </TouchableOpacity>
 
@@ -1543,6 +1536,14 @@ const styles = StyleSheet.create({
     right: -5,
     top: -4,
     fontSize: 9,
+    fontWeight: "900",
+    color: COLORS.primary,
+  },
+  repeatInfBadge: {
+    position: "absolute",
+    right: -7,
+    top: -7,
+    fontSize: 12,
     fontWeight: "900",
     color: COLORS.primary,
   },

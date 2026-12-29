@@ -160,13 +160,13 @@ function createWebAudioPlaylist() {
     if (ytReady && sharedYtPlayer) {
       try {
         fn(sharedYtPlayer);
-      } catch (_) {}
+      } catch (_) { }
     } else {
       ytPendingAction = () => {
         if (sharedYtPlayer) {
           try {
             fn(sharedYtPlayer);
-          } catch (_) {}
+          } catch (_) { }
         }
       };
     }
@@ -203,7 +203,7 @@ function createWebAudioPlaylist() {
           playbackRate: desiredRate || 1.0,
           position: Math.min(pos, dur),
         });
-      } catch (_) {}
+      } catch (_) { }
     }
   };
 
@@ -239,7 +239,7 @@ function createWebAudioPlaylist() {
           });
           return;
         }
-      } catch (_) {}
+      } catch (_) { }
     }
     emitTrackBoundary(2);
   };
@@ -269,7 +269,7 @@ function createWebAudioPlaylist() {
       });
       navigator.mediaSession.setActionHandler("play", () => {
         if (mode === "yt") runYt((p) => p.playVideo?.());
-        else audio?.play?.().catch(() => {});
+        else audio?.play?.().catch(() => { });
       });
       navigator.mediaSession.setActionHandler("pause", () => {
         if (mode === "yt") runYt((p) => p.pauseVideo?.());
@@ -285,7 +285,7 @@ function createWebAudioPlaylist() {
           emitStatus();
         }
       });
-    } catch (_) {}
+    } catch (_) { }
   };
 
   return {
@@ -339,7 +339,7 @@ function createWebAudioPlaylist() {
           if (ytReady && sharedYtPlayer) {
             try {
               sharedYtPlayer.pauseVideo?.();
-            } catch (_) {}
+            } catch (_) { }
           }
           if (audio) {
             if (audio.src !== uri) {
@@ -348,7 +348,7 @@ function createWebAudioPlaylist() {
             } else {
               try {
                 audio.currentTime = 0;
-              } catch (_) {}
+              } catch (_) { }
             }
             audio.defaultPlaybackRate = desiredRate;
             audio.playbackRate = desiredRate;
@@ -363,7 +363,7 @@ function createWebAudioPlaylist() {
       }
       if (!audio) return;
       const p = audio.play();
-      if (p && typeof p.catch === "function") p.catch(() => {});
+      if (p && typeof p.catch === "function") p.catch(() => { });
     },
     pause() {
       if (mode === "yt") {
@@ -388,7 +388,7 @@ function createWebAudioPlaylist() {
     updateLockScreenMetadata(meta) {
       syncMediaSessionMeta(meta);
     },
-    clearLockScreenControls() {},
+    clearLockScreenControls() { },
     addListener(eventName, fn) {
       const set = eventName === "playlistStatusUpdate" ? statusListeners : trackListeners;
       set.add(fn);
@@ -401,7 +401,7 @@ function createWebAudioPlaylist() {
       if (mode === "yt" && ytReady && sharedYtPlayer) {
         try {
           sharedYtPlayer.pauseVideo?.();
-        } catch (_) {}
+        } catch (_) { }
       }
       if (audio) {
         audio.pause();
@@ -462,7 +462,7 @@ async function applyAudioMode(shouldPlayInBackground) {
       interruptionMode: "doNotMixPersistent",
       allowsRecording: false,
     });
-  } catch (_) {}
+  } catch (_) { }
 }
 
 export function PlayerProvider({ children }) {
@@ -586,7 +586,7 @@ export function PlayerProvider({ children }) {
     if (statusSub) {
       try {
         statusSub.remove();
-      } catch (_) {}
+      } catch (_) { }
     }
 
     const trackSub = trackSubRef.current;
@@ -594,7 +594,7 @@ export function PlayerProvider({ children }) {
     if (trackSub) {
       try {
         trackSub.remove();
-      } catch (_) {}
+      } catch (_) { }
     }
 
     const old = playerRef.current;
@@ -605,7 +605,7 @@ export function PlayerProvider({ children }) {
         old.pause?.();
         if (typeof old.destroy === "function") old.destroy();
         else if (typeof old.remove === "function") old.remove();
-      } catch (_) {}
+      } catch (_) { }
     }
   }, []);
 
@@ -632,8 +632,14 @@ export function PlayerProvider({ children }) {
           }
           if (typeof s.playbackRate === "number") setPlaybackRateState(s.playbackRate);
           if (typeof s.isShuffle === "boolean") setIsShuffle(s.isShuffle);
-          if (s.repeatMode === "off" || s.repeatMode === "all" || s.repeatMode === "one") {
+          if (s.repeatMode === "off" || s.repeatMode === "once" || s.repeatMode === "one") {
             setRepeatMode(s.repeatMode);
+          } else if (s.repeatMode === "all") {
+            setRepeatMode("off");
+            AsyncStorage.setItem(
+              SETTINGS_KEY,
+              JSON.stringify({ ...s, repeatMode: "off" })
+            ).catch(() => { });
           }
         }
 
@@ -641,10 +647,10 @@ export function PlayerProvider({ children }) {
           const parsed = JSON.parse(rawRecent);
           if (Array.isArray(parsed)) setRecentlyPlayed(parsed);
         }
-      } catch (_) {}
+      } catch (_) { }
 
       await applyAudioMode(bgPlay);
-      ensureNavSentinelUri().catch(() => {});
+      ensureNavSentinelUri().catch(() => { });
     })();
 
     return () => {
@@ -658,7 +664,7 @@ export function PlayerProvider({ children }) {
       const raw = await AsyncStorage.getItem(SETTINGS_KEY);
       const prev = raw ? JSON.parse(raw) : {};
       await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...prev, ...patch }));
-    } catch (_) {}
+    } catch (_) { }
   }, []);
 
   const recordRecent = useCallback((song) => {
@@ -668,7 +674,7 @@ export function PlayerProvider({ children }) {
         0,
         MAX_RECENT
       );
-      AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next)).catch(() => {});
+      AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next)).catch(() => { });
       return next;
     });
   }, []);
@@ -729,7 +735,7 @@ export function PlayerProvider({ children }) {
           runtimeRef.current.userPaused = true;
           try {
             playerRef.current?.pause();
-          } catch (_) {}
+          } catch (_) { }
           setIsPlaying(false);
           return 0;
         }
@@ -897,7 +903,7 @@ export function PlayerProvider({ children }) {
           let nextItem = null;
           if (activeIdx + 1 < activeQueue.length) {
             nextItem = activeQueue[activeIdx + 1];
-          } else if (liveRef.current.repeatMode !== "all" && liveRef.current.infiniteRadio) {
+          } else if (liveRef.current.infiniteRadio) {
             const known = new Set(activeQueue.map((s) => s.videoId));
             const cachedRel =
               relatedBySeedRef.current.seedId === activeSong?.videoId
@@ -912,7 +918,7 @@ export function PlayerProvider({ children }) {
               .then((info) =>
                 streamCacheRef.current.set(nextItem.videoId, { info, at: Date.now() })
               )
-              .catch(() => {});
+              .catch(() => { });
           }
         }
       }
@@ -963,7 +969,7 @@ export function PlayerProvider({ children }) {
 
       try {
         playerRef.current?.pause?.();
-      } catch (_) {}
+      } catch (_) { }
 
       try {
         let sentinelUri = "web-sentinel";
@@ -1035,10 +1041,10 @@ export function PlayerProvider({ children }) {
           playlist = IS_WEB
             ? createWebAudioPlaylist()
             : createAudioPlaylist({
-                sources: [{ uri: sentinelUri }, { uri: audioUri }, { uri: sentinelUri }],
-                updateInterval: 250,
-                loop: "none",
-              });
+              sources: [{ uri: sentinelUri }, { uri: audioUri }, { uri: sentinelUri }],
+              updateInterval: 250,
+              loop: "none",
+            });
           if (IS_WEB) {
             playlist.add({ uri: sentinelUri });
             playlist.add({ uri: audioUri });
@@ -1057,7 +1063,7 @@ export function PlayerProvider({ children }) {
         const rate = liveRef.current.playbackRate;
         try {
           playlist.playbackRate = rate;
-        } catch (_) {}
+        } catch (_) { }
 
         const rawArtwork = song.remoteThumbnail || song.thumbnail || "";
         const lockMeta = {
@@ -1080,7 +1086,7 @@ export function PlayerProvider({ children }) {
             } else {
               playlist.setActiveForLockScreen(true, lockMeta, LOCK_SCREEN_OPTIONS);
             }
-          } catch (_) {}
+          } catch (_) { }
         }
 
         rt.finishedGuard = false;
@@ -1174,8 +1180,8 @@ export function PlayerProvider({ children }) {
         Array.isArray(customQueue) && customQueue.length > 0
           ? customQueue
           : currentQ.length > 0
-          ? currentQ
-          : [song];
+            ? currentQ
+            : [song];
 
       let idx = baseQueue.findIndex((item) => item.videoId === song.videoId);
       let finalQueue = baseQueue;
@@ -1308,7 +1314,7 @@ export function PlayerProvider({ children }) {
         }
         const freshPrimary = filterFresh(primaryRelated);
         if (freshPrimary.length > 0) return freshPrimary;
-      } catch (_) {}
+      } catch (_) { }
     }
 
     const fallbackSeeds = [];
@@ -1326,7 +1332,7 @@ export function PlayerProvider({ children }) {
         const altList = await getRelatedSongs(altSeed.videoId, altSeed);
         const freshAlt = filterFresh(altList);
         if (freshAlt.length > 0) return freshAlt;
-      } catch (_) {}
+      } catch (_) { }
     }
 
     const mainArtist = (seed.artist || "").split(/[,&]/)[0].trim();
@@ -1335,28 +1341,28 @@ export function PlayerProvider({ children }) {
         const artistList = await searchSongs(mainArtist);
         const freshArtist = filterFresh(artistList);
         if (freshArtist.length > 0) return freshArtist;
-      } catch (_) {}
+      } catch (_) { }
     }
 
     try {
       const homeList = await getHomeSongs(false);
       const freshHome = filterFresh(homeList);
       if (freshHome.length > 0) return freshHome;
-    } catch (_) {}
+    } catch (_) { }
 
     for (const q of ["nhạc trẻ việt nam mới", "vpop remix hot", "top pop hits"]) {
       try {
         const extraList = await searchSongs(q);
         const freshExtra = filterFresh(extraList);
         if (freshExtra.length > 0) return freshExtra;
-      } catch (_) {}
+      } catch (_) { }
     }
 
     return [];
   }, []);
 
   const playNext = useCallback(async () => {
-    const { isShuffle: shuf, repeatMode: rep, infiniteRadio: radio } = liveRef.current;
+    const { isShuffle: shuf, infiniteRadio: radio } = liveRef.current;
     let activeQueue = queueRef.current;
     let currIdx = currentIndexRef.current;
     const curr = currentSongRef.current;
@@ -1399,7 +1405,7 @@ export function PlayerProvider({ children }) {
     }
 
     const seed = curr || activeQueue[activeQueue.length - 1];
-    if (rep !== "all" && radio && seed?.videoId) {
+    if (radio && seed?.videoId) {
       if (expandingRadioRef.current) return;
       const startReqId = runtimeRef.current.requestId;
       expandingRadioRef.current = true;
@@ -1424,8 +1430,6 @@ export function PlayerProvider({ children }) {
       }
       if (runtimeRef.current.requestId !== startReqId) return;
       setIsLoading(false);
-    } else if (rep === "all") {
-      showPlayerToast("Đang bật Lặp danh sách — tắt Lặp để qua Radio");
     } else if (!radio) {
       showPlayerToast("Đang tắt Radio tự động trong Cài đặt");
     }
@@ -1481,7 +1485,7 @@ export function PlayerProvider({ children }) {
           playerRef.current.play();
           setPositionMillis(0);
           return;
-        } catch (_) {}
+        } catch (_) { }
       }
 
       const prevIdx = currIdx - 1 < 0 ? activeQueue.length - 1 : currIdx - 1;
@@ -1517,7 +1521,12 @@ export function PlayerProvider({ children }) {
         return;
       }
 
-      if (live.repeatMode === "one" && playlist) {
+      if ((live.repeatMode === "once" || live.repeatMode === "one") && playlist) {
+        if (live.repeatMode === "once") {
+          liveRef.current.repeatMode = "off";
+          setRepeatMode("off");
+          saveSettings({ repeatMode: "off" });
+        }
         Object.assign(runtimeRef.current, {
           armedForBoundary: false,
           switchingSource: true,
@@ -1552,7 +1561,7 @@ export function PlayerProvider({ children }) {
 
       await playNext();
     };
-  }, [armBoundaryAfterSettle, playNext]);
+  }, [armBoundaryAfterSettle, playNext, saveSettings, showPlayerToast]);
 
   const seekTo = useCallback(async (millis) => {
     if (!playerRef.current) return;
@@ -1566,7 +1575,7 @@ export function PlayerProvider({ children }) {
       });
       setPositionMillis(target);
       await playerRef.current.seekTo(target / 1000);
-    } catch (_) {}
+    } catch (_) { }
   }, []);
 
   const changePlaybackRate = useCallback(
@@ -1577,7 +1586,7 @@ export function PlayerProvider({ children }) {
         if (playerRef.current) {
           playerRef.current.playbackRate = rate;
         }
-      } catch (_) {}
+      } catch (_) { }
     },
     [saveSettings]
   );
@@ -1614,12 +1623,15 @@ export function PlayerProvider({ children }) {
   }, [commitQueue, showPlayerToast, syncManualNextState]);
 
   const toggleRepeatMode = useCallback(() => {
-    setRepeatMode((prev) => {
-      const next = prev === "off" ? "all" : prev === "all" ? "one" : "off";
-      saveSettings({ repeatMode: next });
-      return next;
-    });
-  }, [saveSettings]);
+    const prev = liveRef.current.repeatMode;
+    const next = prev === "off" ? "once" : prev === "once" ? "one" : "off";
+    liveRef.current.repeatMode = next;
+    setRepeatMode(next);
+    saveSettings({ repeatMode: next });
+    if (next === "once") showPlayerToast();
+    else if (next === "one") showPlayerToast();
+    else showPlayerToast();
+  }, [saveSettings, showPlayerToast]);
 
   const toggleShuffle = useCallback(() => {
     setIsShuffle((prev) => {
